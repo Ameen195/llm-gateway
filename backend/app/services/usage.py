@@ -64,10 +64,17 @@ def byte_length(text: str) -> int:
 
 
 def prompt_bytes(request: ChatRequest) -> int:
-    """The size of the prompt's text, tool definitions included and images left out."""
+    """The size of the prompt's text, images left out.
+
+    Tool definitions and response_format count too: a model reads a JSON schema as part of its
+    prompt, and a schema can be far longer than the question.
+    """
     size = sum(byte_length(text) for message in request.messages for text in message_texts(message))
-    tools = (request.model_extra or {}).get("tools")
-    return size + (byte_length(json.dumps(tools)) if tools else 0)
+    options = request.model_extra or {}
+    for name in ("tools", "functions", "response_format"):
+        if options.get(name):
+            size += byte_length(json.dumps(options[name]))
+    return size
 
 
 def estimate_prompt_tokens(request: ChatRequest) -> int:

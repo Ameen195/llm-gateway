@@ -1,4 +1,5 @@
 import base64
+import json
 from typing import Any
 
 import pytest
@@ -124,6 +125,16 @@ def test_all_messages_tool_calls_and_tools_count() -> None:
     assert prompt_tokens(*messages) == 6  # 24 bytes
     tools = [{"type": "function"}]  # 22 bytes as JSON
     assert prompt_tokens(*messages, tools=tools) == 12  # 46 bytes
+
+
+def test_response_format_and_old_style_functions_count() -> None:
+    schema = {"type": "json_schema", "json_schema": {"name": "a", "schema": {"type": "object"}}}
+    question = {"role": "user", "content": "12345678"}  # 8 bytes
+    # The schema is 83 bytes as JSON: 91 in all.
+    assert len(json.dumps(schema)) == 83
+    assert prompt_tokens(question, response_format=schema) == 23
+    assert prompt_tokens(question, functions=[{"name": "abcdefgh"}]) == 7  # 8 + 20 = 28
+    assert prompt_tokens(question, response_format=None) == 2
 
 
 def test_languages_that_need_more_bytes_count_as_more_tokens() -> None:
