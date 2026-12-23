@@ -13,10 +13,11 @@ import asyncio
 import time
 from collections import deque
 from collections.abc import Sequence
-from dataclasses import asdict
-from datetime import UTC
+from dataclasses import asdict, replace
+from datetime import UTC, date
 from decimal import Decimal
 from itertools import islice
+from typing import Any
 from uuid import UUID
 
 import structlog
@@ -27,9 +28,10 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import InstrumentedAttribute
 
-from app.models import MaintenanceRun, RequestLog, RequestText
+from app.models import MaintenanceRun, RequestAttempt, RequestLog, RequestText
+from app.services.budget import correct_budgets, month_of
 from app.services.pricing import Price, cost_of, load_prices, price_on
-from app.services.request_log import LogEntry
+from app.services.request_log import AttemptEntry, LogEntry
 from app.services.usage import NO_TOKENS
 
 log = structlog.stdlib.get_logger("app.log_writer")
@@ -215,11 +217,27 @@ class LogWriter:
     async def _insert(self, batch: Sequence[LogEntry]) -> None:
         async with self._engine.begin() as connection:
             prices = await load_prices(connection)
+            attempts = {entry.id: _attempt_rows(entry, prices) for entry in batch}
+            costs = {entry.id: _total_cost(attempts[entry.id]) for entry in batch}
             # Retrying after a lost reply can send rows that were in fact saved. Their IDs
-            # match, so doing nothing on conflict keeps them from being counted twice.
-            await connection.execute(
-                insert(RequestLog).on_conflict_do_nothing(),
-                [_row(entry, prices) for entry in batch],
+            # match, so they are ignored. Everything below is done only for the rows that were
+            # really added now, or a budget would be corrected twice.
+            added = await connection.scalars(
+                insert(RequestLog).on_conflict_do_nothing().returning(RequestLog.id),
+                [_row(entry, costs[entry.id]) for entry in batch],
+            )
+            new = set(added)
+            new_attempts = [row for entry in batch if entry.id in new for row in attempts[entry.id]]
+            if new_attempts:
+                await connection.execute(insert(RequestAttempt), new_attempts)
+            await correct_budgets(
+                connection,
+                {
+                    # The month it started in, which is the month the money was reserved in.
+                    entry.id: (entry.project_id, month_of(entry.started_at), costs[entry.id])
+                    for entry in batch
+                    if entry.id in new
+                },
             )
             texts = [
                 {
@@ -229,10 +247,10 @@ class LogWriter:
                     "reply": entry.text[1],
                 }
                 for entry in batch
-                if entry.text is not None
+                if entry.text is not None and entry.id in new
             ]
             if texts:
-                await connection.execute(insert(RequestText).on_conflict_do_nothing(), texts)
+                await connection.execute(insert(RequestText), texts)
 
     # --- Cleaning up -----------------------------------------------------------------------
 
@@ -295,28 +313,64 @@ class LogWriter:
         return total
 
 
-def _row(entry: LogEntry, prices: Sequence[Price]) -> dict[str, object]:
-    row = asdict(entry)
-    del row["text"], row["usage"]
-    row |= {
-        "prompt_tokens": entry.usage.prompt,
-        "cached_tokens": entry.usage.cached,
-        "output_tokens": entry.usage.output,
-        "tokens_estimated": entry.usage.estimated,
-        "cost_usd": None,
-        "price_id": None,
-    }
-    price = None
-    if entry.provider is not None and entry.provider_model is not None:
-        day = entry.started_at.astimezone(UTC).date()
-        price = price_on(prices, entry.provider, entry.provider_model, day)
+def _attempt_rows(entry: LogEntry, prices: Sequence[Price]) -> list[dict[str, Any]]:
+    # Every attempt uses the price from the day the request started.
+    day = entry.started_at.astimezone(UTC).date()
+    rows = []
+    for attempt in entry.attempts:
+        cost, price_id = _price(attempt, prices, day)
+        rows.append(
+            {
+                **{name: value for name, value in asdict(attempt).items() if name != "usage"},
+                **_token_columns([attempt]),
+                "request_log_id": entry.id,
+                "cost_usd": cost,
+                "price_id": price_id,
+            }
+        )
+    return rows
+
+
+def _price(
+    attempt: AttemptEntry, prices: Sequence[Price], day: date
+) -> tuple[Decimal | None, int | None]:
+    price = price_on(prices, attempt.provider, attempt.provider_model, day)
     if price is not None:
-        row |= {"cost_usd": cost_of(entry.usage, price), "price_id": price.id}
-    elif entry.usage == NO_TOKENS:
-        row["cost_usd"] = Decimal(0)  # Nothing was used, whatever the price is.
-    else:
-        log.warning("price_missing", provider=entry.provider, model=entry.provider_model)
-    return row
+        return cost_of(attempt.usage, price), price.id
+    if attempt.usage == NO_TOKENS:
+        return Decimal(0), None  # Nothing was used, whatever the price is.
+    log.warning("price_missing", provider=attempt.provider, model=attempt.provider_model)
+    return None, None
+
+
+def _total_cost(attempts: Sequence[dict[str, Any]]) -> Decimal | None:
+    """Failed attempts count too: a call that timed out may still be billed."""
+    costs = [attempt["cost_usd"] for attempt in attempts]
+    return None if None in costs else sum(costs, Decimal(0))
+
+
+def _token_columns(attempts: Sequence[AttemptEntry]) -> dict[str, Any]:
+    reported = [a.usage.cached for a in attempts if a.usage.cached is not None]
+    return {
+        "prompt_tokens": sum(attempt.usage.prompt for attempt in attempts),
+        "cached_tokens": sum(reported) if reported else None,
+        "output_tokens": sum(attempt.usage.output for attempt in attempts),
+        "tokens_estimated": any(attempt.usage.estimated for attempt in attempts),
+    }
+
+
+def _row(entry: LogEntry, cost: Decimal | None) -> dict[str, Any]:
+    calls = entry.calls
+    row = asdict(replace(entry, attempts=(), text=None))
+    del row["text"]
+    return {
+        **row,
+        **_token_columns(calls),
+        "attempts": len(calls),
+        "provider": calls[-1].provider if calls else None,
+        "provider_model": calls[-1].provider_model if calls else None,
+        "cost_usd": cost,
+    }
 
 
 def _is_temporary(exc: Exception) -> bool:

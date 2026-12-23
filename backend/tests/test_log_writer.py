@@ -15,10 +15,25 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.core.auth import create_key, find_key
 from app.services.log_writer import LogWriter
-from app.services.request_log import LogEntry
+from app.services.request_log import AttemptEntry, LogEntry
 from app.services.usage import TokenUsage
 
 ReadLogs = Callable[[], list[dict[str, Any]]]
+
+
+def attempt(**changes: Any) -> AttemptEntry:
+    base = AttemptEntry(
+        id=uuid.uuid7(),
+        number=1,
+        provider="gemini",
+        provider_model="ok",
+        status="ok",
+        error_code=None,
+        waited_ms=0,
+        latency_ms=1,
+        usage=TokenUsage(1, 1),
+    )
+    return replace(base, **changes)
 
 
 @dataclass
@@ -35,15 +50,13 @@ class Database:
             api_key_id=self.api_key_id,
             started_at=datetime.now(UTC),
             requested_model="gemini/ok",
-            provider="gemini",
-            provider_model="ok",
             streamed=False,
             status="ok",
             http_status=200,
             error_code=None,
-            usage=TokenUsage(1, 1),
             latency_ms=1,
             first_token_ms=None,
+            attempts=(attempt(),),
         )
         return replace(base, **changes)
 
@@ -187,7 +200,7 @@ async def test_writing_the_same_entries_twice_saves_them_once(db: Database) -> N
         {"project_id": -1},  # Postgres refuses it
         {"request_id": "\ud800"},  # it cannot even be sent
         {"request_id": "\x00"},
-        {"usage": None},  # a bug in our own code
+        {"attempts": (None,)},  # a bug in our own code
     ],
 )
 async def test_one_bad_entry_does_not_take_the_others_with_it(

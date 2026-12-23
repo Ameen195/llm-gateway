@@ -1,4 +1,4 @@
-"""Follows one request and turns it into a log entry, however the request ends."""
+"""Follows one request, and each provider call within it, and turns them into a log entry."""
 
 import time
 import uuid
@@ -45,6 +45,21 @@ class RequestInfo:
 
 
 @dataclass(frozen=True)
+class AttemptEntry:
+    """One provider call, or a model that was skipped. The writer adds the cost."""
+
+    id: uuid.UUID
+    number: int
+    provider: str
+    provider_model: str
+    status: Status | Literal["skipped"]
+    error_code: str | None
+    waited_ms: int
+    latency_ms: int
+    usage: TokenUsage
+
+
+@dataclass(frozen=True)
 class LogEntry:
     """Everything about a finished request except its cost, which the writer adds."""
 
@@ -54,22 +69,54 @@ class LogEntry:
     api_key_id: int
     started_at: datetime
     requested_model: str
-    provider: str | None
-    provider_model: str | None
     streamed: bool
     status: Status
     http_status: int
     error_code: str | None
-    usage: TokenUsage
     latency_ms: int
     first_token_ms: int | None
+    attempts: tuple[AttemptEntry, ...] = ()
     # (prompt, reply), only for projects that turned text storage on.
     text: tuple[str, str] | None = None
 
     @property
     def size(self) -> int:
         """Rough memory use in bytes, for the queue limit."""
-        return 1_000 + sum(byte_length(part) for part in self.text or ())
+        text = sum(byte_length(part) for part in self.text or ())
+        return 1_000 + 500 * len(self.attempts) + text
+
+    @property
+    def calls(self) -> list[AttemptEntry]:
+        """The attempts that reached a provider."""
+        return [attempt for attempt in self.attempts if attempt.status != "skipped"]
+
+
+class _Attempt:
+    """A provider call in progress."""
+
+    def __init__(self, provider: str, model: str, waited_seconds: float) -> None:
+        self.provider = provider
+        self.model = model
+        self.waited_seconds = waited_seconds
+        self.started = time.perf_counter()
+        self.usage: TokenUsage | None = None
+        self.received = False
+        self.reply_bytes = 0
+        self.reply_text = ""
+
+    def tokens(self, status: Status, refused: bool, request: ChatRequest) -> TokenUsage:
+        if refused and not self.received:
+            return NO_TOKENS
+        if status == "ok" and self.usage is not None:
+            return self.usage
+        # Cut short, or the provider sent no usage. The work was still done, so it must not
+        # look free.
+        output = estimate_tokens(self.reply_bytes)
+        if self.usage is None:
+            return TokenUsage(estimate_prompt_tokens(request), output, estimated=True)
+        # Gemini sends running counts with every chunk. They beat a guess, and they include
+        # thinking that we never see.
+        return replace(self.usage, output=max(self.usage.output, output), estimated=True)
 
 
 class RequestRecord:
@@ -85,43 +132,97 @@ class RequestRecord:
         streamed: bool,
         request: ChatRequest | None = None,
     ) -> None:
+        self.id = uuid.uuid7()
         self._writer = writer
         self._key = key
         self._info = info
         self._requested_model = requested_model
         self._streamed = streamed
         self._request = request
-        self._provider: str | None = None
-        self._provider_model: str | None = None
-        self._usage: TokenUsage | None = None
-        self._received = False
-        self._reply_bytes = 0
-        self._reply_text = ""
+        self._attempts: list[AttemptEntry] = []
+        self._current: _Attempt | None = None
+        self._last: _Attempt | None = None
         self._first_token_ms: int | None = None
         self._finished = False
         writer.expect_entry()
 
-    def called(self, provider: str, model: str) -> None:
+    @property
+    def calls(self) -> int:
+        """Provider calls so far."""
+        done = sum(1 for attempt in self._attempts if attempt.status != "skipped")
+        return done + (self._current is not None)
+
+    def begin_attempt(self, provider: str, model: str, waited_seconds: float = 0.0) -> None:
         """A provider is about to be called, so from here on the request may cost money."""
-        self._provider, self._provider_model = provider, model
+        self._current = self._last = _Attempt(provider, model, waited_seconds)
+        self._first_token_ms = None
+
+    def skip(self, provider: str, model: str, reason: str) -> None:
+        """A model was not called at all, for example because its circuit breaker is open."""
+        self._attempts.append(
+            AttemptEntry(
+                id=uuid.uuid7(),
+                number=len(self._attempts) + 1,
+                provider=provider,
+                provider_model=model,
+                status="skipped",
+                error_code=reason,
+                waited_ms=0,
+                latency_ms=0,
+                usage=NO_TOKENS,
+            )
+        )
 
     def received(self, payload: JsonObject) -> None:
         """Take note of a whole reply or one streamed chunk, before its usage is removed."""
+        attempt = self._current
+        if attempt is None:
+            return
         try:
-            self._usage = read_usage(payload.get("usage")) or self._usage
+            attempt.usage = read_usage(payload.get("usage")) or attempt.usage
             for choice in payload.get("choices") or []:
-                if not self._received:
-                    self._received = True
-                    self._first_token_ms = self._elapsed_ms() if self._streamed else None
+                attempt.received = True
+                if self._streamed and self._first_token_ms is None:
+                    self._first_token_ms = _ms_since(self._info.started)
                 message = choice.get("message") or choice.get("delta") or {}
                 for text in message_texts(message):
-                    self._reply_bytes += byte_length(text)
-                    if self._key.store_text and len(self._reply_text) < MAX_TEXT:
-                        self._reply_text += text
+                    attempt.reply_bytes += byte_length(text)
+                    if self._key.store_text and len(attempt.reply_text) < MAX_TEXT:
+                        attempt.reply_text += text
                 for text in thinking_texts(message):
-                    self._reply_bytes += byte_length(text)
+                    attempt.reply_bytes += byte_length(text)
         except Exception:
             log.exception("request_log_failed", stage="received")
+
+    def end_attempt(
+        self, status: Status, error_code: str | None = None, *, refused: bool = False
+    ) -> None:
+        """Close the call in progress, if there is one.
+
+        `refused` means the provider answered with an error, or was never reached, so it did
+        no work that anyone could be billed for.
+        """
+        attempt, self._current = self._current, None
+        if attempt is None or self._request is None:
+            return
+        try:
+            usage = attempt.tokens(status, refused, self._request)
+        except Exception:
+            log.exception("request_log_failed", stage="end_attempt")
+            usage = NO_TOKENS
+        self._attempts.append(
+            AttemptEntry(
+                id=uuid.uuid7(),
+                number=len(self._attempts) + 1,
+                provider=attempt.provider,
+                provider_model=attempt.model,
+                status=status,
+                error_code=error_code,
+                waited_ms=round(attempt.waited_seconds * 1000),
+                latency_ms=_ms_since(attempt.started),
+                usage=usage,
+            )
+        )
 
     def finish(
         self,
@@ -131,62 +232,43 @@ class RequestRecord:
         *,
         refused: bool = False,
     ) -> None:
-        """Hand the entry to the writer. Only the first call counts.
-
-        `refused` means the provider answered with an error, or was never reached, so it did
-        no work that anyone could be billed for.
-        """
+        """Hand the entry to the writer. Only the first call counts."""
         if self._finished:
             return
         self._finished = True
         entry = None
         try:
-            entry = self._entry(status, http_status, error_code, refused)
+            self.end_attempt(status, error_code, refused=refused)
+            entry = self._entry(status, http_status, error_code)
         except Exception:
             log.exception("request_log_failed", stage="finish")
         self._writer.put(entry)
 
-    def _entry(
-        self, status: Status, http_status: int, error_code: str | None, refused: bool
-    ) -> LogEntry:
+    def _entry(self, status: Status, http_status: int, error_code: str | None) -> LogEntry:
         text = None
         if self._key.store_text and self._request is not None:
-            text = (_prompt_text(self._request), clip(self._reply_text, MAX_TEXT))
+            reply = self._last.reply_text if self._last else ""
+            text = (_prompt_text(self._request), clip(reply, MAX_TEXT))
         return LogEntry(
-            id=uuid.uuid7(),
+            id=self.id,
             request_id=self._info.request_id,
             project_id=self._key.project_id,
             api_key_id=self._key.id,
             started_at=self._info.started_at,
             requested_model=clip(self._requested_model, MAX_NAME),
-            provider=self._provider,
-            provider_model=self._provider_model,
             streamed=self._streamed,
             status=status,
             http_status=http_status,
             error_code=error_code,
-            usage=self._tokens(status, refused),
-            latency_ms=self._elapsed_ms(),
+            latency_ms=_ms_since(self._info.started),
             first_token_ms=self._first_token_ms,
+            attempts=tuple(self._attempts),
             text=text,
         )
 
-    def _tokens(self, status: Status, refused: bool) -> TokenUsage:
-        if self._provider is None or self._request is None or (refused and not self._received):
-            return NO_TOKENS
-        if status == "ok" and self._usage is not None:
-            return self._usage
-        # Cut short, or the provider sent no usage. The work was still done, so it must not
-        # look free.
-        output = estimate_tokens(self._reply_bytes)
-        if self._usage is None:
-            return TokenUsage(estimate_prompt_tokens(self._request), output, estimated=True)
-        # Gemini sends running counts with every chunk. They beat a guess, and they include
-        # thinking that we never see.
-        return replace(self._usage, output=max(self._usage.output, output), estimated=True)
 
-    def _elapsed_ms(self) -> int:
-        return round((time.perf_counter() - self._info.started) * 1000)
+def _ms_since(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
 
 
 def _prompt_text(request: ChatRequest) -> str:

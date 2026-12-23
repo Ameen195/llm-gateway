@@ -1,5 +1,6 @@
 """What a request cost. Money is always Decimal: floats cannot represent 0.1 exactly."""
 
+import time
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -112,6 +113,23 @@ def price_on(prices: Sequence[Price], provider: str, model: str, day: date) -> P
         if (price.provider, price.model) == (provider, model) and price.effective_from <= day
     ]
     return max(started, key=lambda price: price.effective_from, default=None)
+
+
+class PriceCache:
+    """Prices for estimates before a call. They change rarely, so do not ask each time."""
+
+    def __init__(self, engine: AsyncEngine, max_age_seconds: float = 600.0) -> None:
+        self._engine = engine
+        self._max_age_seconds = max_age_seconds
+        self._prices: list[Price] = []
+        self._loaded_at = float("-inf")
+
+    async def find(self, provider: str, model: str, day: date) -> Price | None:
+        if time.monotonic() - self._loaded_at > self._max_age_seconds:
+            async with self._engine.connect() as connection:
+                self._prices = await load_prices(connection)
+            self._loaded_at = time.monotonic()
+        return price_on(self._prices, provider, model, day)
 
 
 def cost_of(usage: TokenUsage, price: Price) -> Decimal:

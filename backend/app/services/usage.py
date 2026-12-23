@@ -63,13 +63,27 @@ def byte_length(text: str) -> int:
     return len(text.encode("utf-8", "replace"))
 
 
-def estimate_prompt_tokens(request: ChatRequest) -> int:
+def prompt_bytes(request: ChatRequest) -> int:
+    """The size of the prompt's text, tool definitions included and images left out."""
     size = sum(byte_length(text) for message in request.messages for text in message_texts(message))
     tools = (request.model_extra or {}).get("tools")
-    if tools:
-        size += byte_length(json.dumps(tools))
+    return size + (byte_length(json.dumps(tools)) if tools else 0)
+
+
+def estimate_prompt_tokens(request: ChatRequest) -> int:
     # At least 1, so that a prompt with only an image never looks free.
-    return max(1, estimate_tokens(size))
+    return max(1, estimate_tokens(prompt_bytes(request)))
+
+
+def count_media(request: ChatRequest) -> int:
+    """How many images, audio clips and files the prompt contains."""
+    return sum(
+        1
+        for message in request.messages
+        if isinstance(message.get("content"), list)
+        for part in message["content"]
+        if not (isinstance(part, dict) and part.get("type") == "text")
+    )
 
 
 def message_texts(message: JsonObject) -> Iterator[str]:
