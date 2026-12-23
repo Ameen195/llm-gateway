@@ -511,7 +511,7 @@ async def test_a_crash_can_be_cleaned_up(
     assert "$0.000900: released" in output
     assert await months(db) == {month_of(NOW): (0, EACH)}
     await guard(db, "0.0018").reserve(SMALL, "gemini", "ok")  # There is room again.
-    assert "0 older" in (await run_cli("reservations", "--project", name, "--release"))[1]
+    assert "No reservations" in (await run_cli("reservations", "--project", name, "--release"))[1]
 
     # It was not dead after all. Its cost still counts, once, and the released amount is not
     # subtracted a second time.

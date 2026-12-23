@@ -100,6 +100,9 @@ async def _reservations(engine: AsyncEngine, project: str, minutes: int, release
     rows = await old_reservations(engine, project, timedelta(minutes=minutes), release=release)
     for row in rows:
         print(f"{row.created_at:%Y-%m-%d %H:%M} UTC  ${row.amount_usd:.6f}  {row.request_log_id}")
+    if not rows:
+        print(f"No reservations are older than {minutes} minutes", file=sys.stderr)
+        return await _show_budget(engine, project)
     total = sum((row.amount_usd for row in rows), Decimal(0))
     action = "released" if release else "found, use --release to stop counting them"
     print(f"{len(rows)} older than {minutes} minutes, ${total:.6f}: {action}", file=sys.stderr)
