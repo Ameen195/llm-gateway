@@ -12,6 +12,13 @@ models = [
     "gemini-helium",
 ]
 
+[embedding]
+# Used only by the semantic cache, with the Gemini key and Google's own API.
+# Docs: https://ai.google.dev/gemini-api/docs/embeddings
+# Entries made with another model are never compared, so changing this just empties the cache.
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+model = "gemini-embedding-2"
+
 [groq]
 # Docs: https://console.groq.com/docs/openai, https://console.groq.com/docs/models
 base_url = "https://api.groq.com/openai/v1"

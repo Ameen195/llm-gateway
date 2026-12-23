@@ -36,7 +36,8 @@ class RequestLog(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
     requested_model: Mapped[str] = mapped_column(String(200))
-    # The model that answered or, if none did, the last one tried. Null if none was called.
+    # The model that answered or, if none did, the last one tried. For a cached reply, the model
+    # that wrote it. Null if there was none.
     provider: Mapped[str | None] = mapped_column(String(50))
     provider_model: Mapped[str | None] = mapped_column(String(200))
     streamed: Mapped[bool]
@@ -48,7 +49,7 @@ class RequestLog(Base):
     # A code such as provider_timeout. Never the provider's text, which can quote the prompt.
     error_code: Mapped[str | None] = mapped_column(String(50))
 
-    # Tokens and cost are sums over all attempts.
+    # Sums over all attempts. A reply from the cache used none.
     prompt_tokens: Mapped[int]
     # Part of prompt_tokens. Null when the provider did not say.
     cached_tokens: Mapped[int | None]
@@ -59,6 +60,12 @@ class RequestLog(Base):
     # What the calls cost at the provider's paid rate, even if a free tier covered them.
     # Null means a price is unknown, which is not the same as free.
     cost_usd: Mapped[Decimal | None] = mapped_column(COST)
+
+    # hit, semantic or joined (it shared the answer of an identical request that was still
+    # running), or miss. Null if the request could not use the cache.
+    cache_status: Mapped[str | None] = mapped_column(String(10))
+    # What the provider call that was avoided would have cost, at the price of that day.
+    saved_usd: Mapped[Decimal | None] = mapped_column(COST)
 
     latency_ms: Mapped[int]
     first_token_ms: Mapped[int | None]
@@ -78,6 +85,9 @@ class RequestAttempt(Base):
         ForeignKey("request_logs.id", ondelete="CASCADE")
     )
     number: Mapped[int]
+    # chat, or embedding for the semantic cache's own calls. Those count in the request's cost but
+    # not in its tokens or its number of attempts.
+    kind: Mapped[str] = mapped_column(String(10), server_default="chat")
     provider: Mapped[str] = mapped_column(String(50))
     provider_model: Mapped[str] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(10))
