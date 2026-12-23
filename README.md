@@ -136,10 +136,15 @@ default, and at most after 7 days.
 is a separate choice for two reasons: every question is sent to Google to be embedded, and Google may use
 text from its free tier to improve its products. And a wrong match gives a wrong answer.
 
-Similar embeddings are not enough for a match, because "with" and "without" look almost the same to them.
-The numbers, dates, names, units, negations and other meaningful words must be the same too, and the model,
-system prompt, earlier messages and options identical. Questions that depend on the time, such as those
-with "today" or "latest", are never matched. The question itself is not stored.
+Similar embeddings are not enough for a match: to them "Can I evict my landlord?" and "Can my landlord
+evict me?" look almost the same. So every word must be the same too, in the same order. The only exceptions
+are a short list of differences that cannot change the question, such as "what's" and "what is", "two" and
+"2", "how can I" and "how do I", or "Norway's capital" and "the capital of Norway". The list, with its
+tests, is in `backend/app/services/question.py`. This misses many reworded questions on purpose: a miss
+costs a normal model call, but a wrong match gives someone a wrong answer.
+
+The model, system prompt, earlier messages and options must be identical as well. Questions that depend on
+the time, such as those with "today" or "latest", are never matched. The question itself is not stored.
 
 The similarity threshold is provisional until it has been measured on labelled question pairs.
 

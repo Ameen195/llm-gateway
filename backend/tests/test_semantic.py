@@ -91,6 +91,10 @@ async def test_a_reworded_question_gets_the_earlier_answer(gateway: Gateway, str
         "What is the 2nd capital of Norway?",
         "What was the capital of Norway in May?",
         "Where is the capital of Norway?",
+        "What was the capital of Norway?",
+        "What is my capital of Norway?",
+        "What is the capital for Norway?",
+        "Is Norway the capital of what?",
     ],
 )
 async def test_a_different_question_does_not(gateway: Gateway, other: str) -> None:
@@ -317,13 +321,11 @@ async def test_neither_the_question_nor_guessable_hashes_are_stored(private_data
         assert key is not None
         async with engine.connect() as connection:
             row = (
-                await connection.execute(
-                    text("SELECT context, words, words_in_order FROM semantic_entries")
-                )
+                await connection.execute(text("SELECT context, wording FROM semantic_entries"))
             ).one()
-        facts = ["1932", "?other", "capital", "zubrowka", "1932"]
+        wording = ["what", "is", "the", "capital", "of", "Zubrowka", "in", "1932"]
         for separator in ("\n", " ", ""):
-            guess = hashlib.sha256(separator.join(facts).encode()).hexdigest()
+            guess = hashlib.sha256(separator.join(wording).encode()).hexdigest()
             assert guess not in row
 
 

@@ -29,10 +29,8 @@ class SemanticEntry(Base):
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
     # The model, system prompt, earlier messages and options. They must be identical.
     context: Mapped[str] = mapped_column(String(64))
-    # The meaningful words, which must be the same, and their order, which sometimes must.
-    words: Mapped[str] = mapped_column(String(64))
-    words_in_order: Mapped[str] = mapped_column(String(64))
-    order_matters: Mapped[bool]
+    # The question in its standard wording (see question.py), which must be the same.
+    wording: Mapped[str] = mapped_column(String(64))
     # Embeddings from different models cannot be compared, even if they have the same size.
     embedding_model: Mapped[str] = mapped_column(String(100))
     embedding: Mapped[Any] = mapped_column(Vector(DIMENSIONS))

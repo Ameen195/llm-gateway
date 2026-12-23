@@ -1,35 +1,40 @@
-"""Decides whether two questions could share an answer, beyond having similar embeddings.
+"""Decides whether two questions are the same one in different words.
 
-Embeddings measure topic. "Can I take ibuprofen with alcohol?" and "Can I take ibuprofen without
-alcohol?" are almost identical to them. So the parts that change an answer are taken out of each
-question and must match exactly: numbers, dates, names, units, negation, opposites, the kind of
-question, and in general every word that is not on a short list of filler words.
+Embeddings measure topic. To them "Can I evict my landlord?" and "Can my landlord evict me?" are
+nearly identical. So before similarity is even considered, the questions must have the same wording:
 
-Being strict costs some hits. That is the right trade: a miss costs a normal model call, but a wrong
-hit gives someone a wrong answer. If anything is unclear, `comparable` returns None and the
-semantic cache is not used at all.
+    Every word counts, in the same order, and so do capitals and punctuation.
+
+That is deliberately the default. Who does what to whom, "I" or "me", "did" or "should", "for" or
+"by": small words and their order carry the meaning, and any list of the ones that matter would be
+incomplete. Instead there is a list of the few differences that do not matter. A gap in that list
+costs a normal model call. A gap in the other kind of list gives someone a wrong answer.
+
+An exception belongs here only if swapping one form for the other always gives the same question, or
+one that nobody would ask. Each has a test, with the nearest case that must not match.
 """
 
 import re
-from dataclasses import dataclass
 
 MAX_LENGTH = 500
+
+type Wording = tuple[str, ...]
 
 _TOKEN = re.compile(
     r"\d+(?:st|nd|rd|th)\b"  # ordinals
     r"|\d+(?:[.,:]\d+)*"  # numbers and times
-    r"|[a-z]+(?:'[a-z]+)?"  # words
-    r"|[%$€£¥°+*/=<>^&#@~|\\-]",  # symbols
-    re.IGNORECASE,
+    r"|[^\W\d_]+(?:'[^\W\d_]+)*"  # words, with any apostrophes inside
+    r"|\S"  # any other character by itself
 )
+
+# --- Not compared at all -------------------------------------------------------------------
 
 # The answer depends on when it is asked, so an earlier one may be wrong now.
 _TIME_WORDS = set(
     """
-    today todays tonight tomorrow yesterday now nowadays currently current latest newest
-    recent recently lately upcoming ongoing modern still yet already soon ago present
-    presently moment weather forecast temperature news headline headlines score scores live
-    trending
+    today tonight tomorrow yesterday now nowadays currently current latest newest recent recently
+    lately upcoming ongoing modern still yet already soon ago present presently moment weather
+    forecast temperature news headline headlines score scores live trending
     """.split()
 )
 _TIME_PHRASES = re.compile(
@@ -37,277 +42,220 @@ _TIME_PHRASES = re.compile(
     r"(?:second|minute|hour|day|week|weekend|month|quarter|year|decade|century|season|election|"
     r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|spring|summer|autumn|fall|winter|"
     r"january|february|march|april|may|june|july|august|september|october|november|december)\b"
-    r"|\bso far\b|\bas of\b|\bup to date\b|\bwhat time is it\b|\bthese days\b|\bto date\b"
+    r"|\bso far\b|\bas of\b|\bup to date\b|\bthese days\b|\bto date\b"
+    r"|\bwhat(?:'s| is) the (?:time|date|day)\b|\bwhat (?:time|date|day) is it\b"
     r"|\b(?:exchange rate|stock price|share price|interest rate)s?\b",
     re.IGNORECASE,
 )
 
-# Words that can be swapped or left out without changing what is being asked. Everything else
-# counts as meaningful, so a word missing from this list can only cause a miss.
-_FILLER = set(
+# Only used to recognise English, and to ignore the capital these words get at the start of a
+# sentence. Any other word keeps it: "Turkey" and "turkey" are not the same.
+_COMMON = set(
     """
-    a an the this that these those there here it its itself i me my mine we us our ours
-    one's am is are was were be been being do does did doing done have has had having can
-    could will would shall should might and or but if then so as at by for of in on with
-    about to regarding concerning what which whats how hows please kindly just simply really
-    actually basically exactly tell explain describe show give say know understand learn
-    help find make makes making made get gets getting got use uses using used want wanted
-    like go going goes work works working happen happens happened way ways method approach
-    thing things kind kinds type types sort sorts define defined definition mean means
-    meaning meant refer refers called term some any also too very much many well quick
-    quickly short brief briefly simple easy easily question answer information info details
-    detail idea hi hello hey thanks thank ok okay
+    a an the this that these those there here it its i me my mine we us our you your he him his she
+    her they them their
+    am is are was were be been being do does did doing done have has had having
+    can could will would shall should may might must
+    and or but if then so as at by for of in on with without from to into than about between after
+    before during not no never
+    what which who whom whose when where why how
+    please tell explain show describe give
     """.split()
 )
 
-_NEGATIONS = {
-    "not": "not", "no": "not", "non": "not", "never": "never", "none": "none", "nobody": "none",
-    "nothing": "none", "neither": "neither", "nor": "neither", "without": "without",
-    "lack": "without", "lacking": "without", "except": "except", "excluding": "except",
-    "besides": "except", "unless": "unless", "instead": "instead", "rather": "instead",
-}  # fmt: skip
+# --- Differences that do not matter --------------------------------------------------------
 
-# Different words for the same thing. Only true synonyms belong here. Opposites need no list of
-# their own: "before" and "after" are both meaningful words, and they are not equal.
+_GREETINGS = {"hi", "hello", "hey"}
+
+# One form for things that have several spellings. Each entry must be interchangeable everywhere.
+# That is why "lb" and "pound" are not here (money), nor "c" and "celsius" (a language), nor
+# "remove" and "delete" (a user removed from a group still exists).
 _SAME = {
     word: group.split()[0]
     for group in (
-        "big large huge",
-        "biggest largest greatest",
-        "bigger larger greater",
-        "small little tiny",
-        "smallest littlest tiniest",
-        "smaller littler",
-        "start begin commence starts begins started began starting beginning",
-        "stop end finish stops ends ended stopped finished ending",
-        "buy purchase buys purchases bought purchased buying purchasing",
-        "fix repair fixes repairs fixed repaired fixing repairing",
-        "car automobile cars automobiles",
-        "movie film movies films",
-        "doctor physician doctors physicians",
-        "kid child kids children",
-        "phone telephone smartphone phones telephones smartphones",
-        "photo picture photograph photos pictures photographs",
-        "job occupation jobs occupations",
-        "km kilometer kilometre kilometers kilometres kms",
-        "kg kilogram kilo kilograms kilos kgs",
-        "lb pound lbs pounds",
+        "a an",
+        "km kilometer kilometre kilometers kilometres",
+        "kg kilogram kilograms",
         "cm centimeter centimetre centimeters centimetres",
-        "mi mile miles",
-        "fahrenheit f",
-        "celsius c centigrade",
-        "percent % percentage",
-        "must required require requires mandatory necessary need needs needed obligatory",
-        "allowed permitted permissible may",
-        "more additional extra",
+        "% percent",
+        "buy purchase",
+        "bought purchased",
+        "buying purchasing",
+        "car automobile",
+        "cars automobiles",
         "maximum max",
         "minimum min",
-        "reason cause reasons causes why",
-        "usa us america",
-        "uk britain",
-        "delete remove erase deletes removes deleted removed deleting removing",
-        "create build construct creates builds created built creating building",
-        "error bug errors bugs",
-        "create new",
+        *(
+            f"{value} {word}"
+            for value, word in enumerate(
+                """
+                zero one two three four five six seven eight nine ten eleven twelve thirteen
+                fourteen fifteen sixteen seventeen eighteen nineteen twenty
+                """.split()
+            )
+        ),
+        "1st first",
+        "2nd second",
+        "3rd third",
+        "4th fourth",
+        "5th fifth",
+        "6th sixth",
+        "7th seventh",
+        "8th eighth",
+        "9th ninth",
+        "10th tenth",
     )
     for word in group.split()
 }
 
-_NUMBERS = {
-    word: str(value)
-    for value, word in enumerate(
-        """
-        zero one two three four five six seven eight nine ten eleven twelve thirteen
-        fourteen fifteen sixteen seventeen eighteen nineteen twenty
-        """.split()
-    )
-} | {
-    "thirty": "30", "forty": "40", "fifty": "50", "sixty": "60", "seventy": "70", "eighty": "80",
-    "ninety": "90", "hundred": "100", "thousand": "1000", "million": "1000000",
-    "billion": "1000000000", "dozen": "12", "half": "0.5", "once": "1x", "twice": "2x",
-    "first": "1st", "second": "2nd", "third": "3rd", "fourth": "4th", "fifth": "5th",
-    "sixth": "6th", "seventh": "7th", "eighth": "8th", "ninth": "9th", "tenth": "10th",
-}  # fmt: skip
-
-_DATES = {
-    name: name[:3]
-    for name in """
-    january february march april june july august september october november december monday
-    tuesday wednesday thursday friday saturday sunday
-    """.split()
+_NOT = {
+    "can't": ("can", "not"),
+    "cannot": ("can", "not"),
+    "won't": ("will", "not"),
+    "shan't": ("shall", "not"),
 }
+# "'d" is missing because it can be "had" or "would".
+_SHORTENED = {"m": "am", "re": "are", "ve": "have", "ll": "will"}
 
-# After these, "on", "off", "in", "out", "up" and "down" carry the meaning.
-_SWITCHES = {"turn", "turned", "turning", "switch", "switching", "log", "logging", "sign",
-             "signing", "opt", "check", "scale", "zoom", "plug", "power"}  # fmt: skip
+# After these, "'s" is short for "is". Elsewhere it may be "has": "Who's eaten?" is not "Who is
+# eaten?".
+_DETERMINERS = {"a", "an", "the", "my", "your", "our", "his", "her", "their", "this", "that"}
 
-# These compare or relate two things, so swapping the two changes the answer.
-_DIRECTIONS = {"from", "than", "versus", "vs", "into", "against", "minus", "divided", "per", "over",
-               "under", "between"}  # fmt: skip
+# "France's capital" is "the capital of France". True for a measurable property, but not in
+# general: "Alice's photo" may show someone else.
+_PROPERTIES = set(
+    "capital population area currency flag height length depth weight size age diameter".split()
+)
 
+_QUESTION_WORDS = {"what", "which", "who", "whom", "whose", "when", "where", "why", "how"}
 
-@dataclass(frozen=True)
-class Facts:
-    """What must be equal for two questions to share an answer."""
-
-    words: tuple[str, ...]  # sorted, so that rephrasing is allowed
-    in_order: tuple[str, ...]
-    order_matters: bool
-
-    def same_as(self, other: Facts) -> bool:
-        if self.words != other.words:
-            return False
-        ordered = self.order_matters or other.order_matters
-        return not ordered or self.in_order == other.in_order
+# "How do I look?" asks for an opinion, and "How can I look?" does not.
+_NOT_A_TASK = set(
+    "look feel know seem sound smell taste appear compare differ rank do be have like".split()
+)
 
 
-def comparable(question: str) -> Facts | None:
-    """The facts in a question, or None if comparing it would not be safe."""
-    text = question.replace("\u2019", "'").strip()  # curly apostrophes
+def comparable(question: str) -> Wording | None:
+    """The wording to compare, or None if this question should not be matched with others."""
+    text = question.replace("\u2019", "'").replace("\u2018", "'").strip()
     if not text or len(text) > MAX_LENGTH:
         return None
-    if _TIME_PHRASES.search(text) or not _is_plain_english(text):
+    tokens: list[str] = _TOKEN.findall(text)
+    if any(token.lower().removesuffix("'s") in _TIME_WORDS for token in tokens):
         return None
-    tokens = [(match.group(), match.start()) for match in _TOKEN.finditer(text)]
-    if any(token.lower().removesuffix("'s") in _TIME_WORDS for token, _ in tokens):
+    if _TIME_PHRASES.search(text) or not _is_english(tokens):
         return None
-
-    facts: list[str] = []
-    names_and_numbers = 0
-    directional = False
-    previous = ""
-    for index, (token, start) in enumerate(tokens):
-        word = token.lower()
-        following = tokens[index + 1][0].lower() if index + 1 < len(tokens) else ""
-        fact = _fact(word, previous, following)
-        if word == "-" and _joins_words(text, start):
-            fact = None  # A hyphen, not a minus.
-        # "Oslo to Rome" relates two things. "How to bake" does not.
-        if word in _DIRECTIONS or (
-            word == "to" and _is_specific(previous) and _is_specific(_skip_article(tokens, index))
-        ):
-            directional = True
-        if fact is not None:
-            facts.append(fact)
-            is_name = token[0].isupper() and not _starts_sentence(text, start) and word != "i"
-            names_and_numbers += is_name or fact[0].isdigit()
-        previous = word
-
-    kind = _kind_of_question([token.lower() for token, _ in tokens])
-    if not facts:
-        return None  # "What is it?" means nothing without the conversation around it.
-    words = sorted({*facts, f"?{kind}"}) + sorted(
-        fact for fact in facts if fact[0].isdigit() or fact in _NEGATIONS.values()
-    )
-    never_capitalised = text == text.lower()
-    return Facts(
-        words=tuple(words),
-        in_order=tuple(facts),
-        # Without capitals names cannot be recognised, so any two words might be names.
-        order_matters=directional
-        or names_and_numbers >= 2
-        or (never_capitalised and len(facts) > 1),
-    )
+    words = _spell_out(_ignore_sentence_capitals(tokens))
+    words = _standard_opening(_without_politeness(words))
+    if not words:
+        return None
+    words = _which_to_what(_possessive_to_of(words))
+    return tuple(_SAME.get(word, word) for word in words)
 
 
-def _fact(word: str, previous: str, following: str) -> str | None:
-    """The part of the meaning this word carries, in a standard form. None for filler."""
-    if word.endswith("n't") or word in (
-        "cannot",
-        "cant",
-        "dont",
-        "doesnt",
-        "isnt",
-        "wont",
-        "didnt",
-    ):
-        return "not"
-    word = word.removesuffix("'s").replace("'", "")
-    if word[0].isdigit():
-        if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", word):
-            word = word.replace(",", "")
-        return word
-    if word in _NEGATIONS:
-        return _NEGATIONS[word]
-    if word in _NUMBERS:
-        return _NUMBERS[word]
-    if word in _DATES:
-        return _DATES[word]
-    if word in ("on", "in", "up", "down", "off", "out") and previous in _SWITCHES:
-        return word
-    if word in ("have", "has", "had") and following == "to":
-        return "must"
-    if word in _SAME:
-        return _SAME[word]
-    return None if word in _FILLER else _stem(word)
-
-
-def _stem(word: str) -> str:
-    """Drop the common endings, so that singular and plural, or bake and baking, are equal."""
-    if len(word) > 4 and word.endswith("ies"):
-        return word[:-3] + "y"
-    for ending in ("ing", "ed"):
-        if word.endswith(ending) and len(word) - len(ending) >= 3:
-            word = word[: -len(ending)]
-            if word[-1] == word[-2] and word[-1] not in "aeiousl":
-                word = word[:-1]
-            return word.removesuffix("e")
-    if len(word) > 4 and word.endswith(("ses", "xes", "zes", "ches", "shes")):
-        word = word[:-2]
-    elif len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
-        word = word[:-1]
-    return word.removesuffix("e") if len(word) > 3 else word
-
-
-def _is_specific(word: str) -> bool:
-    return bool(word) and _fact(word, "", "") is not None
-
-
-def _skip_article(tokens: list[tuple[str, int]], index: int) -> str:
-    """The word after position `index`, looking past "the" or "a"."""
-    rest = [token.lower() for token, _ in tokens[index + 1 : index + 3]]
-    return next((word for word in rest if word not in ("the", "a", "an")), "")
-
-
-def _kind_of_question(words: list[str]) -> str:
-    """Where, when and who need different answers even about the same thing."""
-    for index, word in enumerate(words):
-        following = words[index + 1] if index + 1 < len(words) else ""
-        if word in ("who", "whom", "whose", "when", "where", "why"):
-            return word
-        if word == "how" and following in (
-            "many", "much", "long", "far", "old", "often", "tall", "high", "deep", "fast", "heavy",
-            "wide", "big", "large", "late", "early", "soon", "hot", "cold",
-        ):  # fmt: skip
-            return f"how {following}"
-        if word in ("what", "which") and following in ("year", "date", "day", "time", "month"):
-            return following
-    if "reason" in words and "what" in words:
-        return "why"
-    return "other"
-
-
-def _starts_sentence(text: str, start: int) -> bool:
-    before = text[:start].rstrip(" \"'([{\t\n")
-    return not before or before[-1] in ".!?:;\n"
-
-
-def _joins_words(text: str, position: int) -> bool:
-    before, after = text[position - 1 : position], text[position + 1 : position + 2]
-    return before.isalpha() and after.isalpha()
-
-
-def _is_plain_english(text: str) -> bool:
-    """The word lists are English, so they protect nothing in another language."""
-    letters = [character for character in text if character.isalpha()]
-    if not letters or any(ord(character) > 0x24F for character in letters):
+def _is_english(tokens: list[str]) -> bool:
+    """The lists above are English. In another language they would not notice "today"."""
+    words = [token.lower() for token in tokens if token[0].isalpha()]
+    if any(ord(character) > 0x24F for word in words for character in word):
         return False
-    words = re.findall(r"[^\W\d_]+(?:'[a-z]+)?", text.lower())
-    known = sum(
-        word in _FILLER or word in _QUESTION_WORDS or word.endswith(("n't", "'s")) for word in words
+    known = sum(word in _COMMON or word.split("'")[0] in _COMMON or "n't" in word for word in words)
+    return known > 0 and known * 5 >= len(words)
+
+
+def _ignore_sentence_capitals(tokens: list[str]) -> list[str]:
+    """Lower the capital of a common word that starts a sentence, and of "I"."""
+    words = []
+    at_start = True
+    for token in tokens:
+        lower = token.lower()
+        plain = lower.split("'")[0]
+        common = plain in _COMMON or plain in _GREETINGS or lower.endswith("n't")
+        if plain == "i" or (at_start and common and not (token.isupper() and len(token) > 1)):
+            token = lower
+        words.append(token)
+        at_start = words[-1] in (".", "?", "!", ":")
+    return words
+
+
+def _spell_out(words: list[str]) -> list[str]:
+    """Write out contractions that can only mean one thing, and numbers without separators."""
+    result: list[str] = []
+    for index, word in enumerate(words):
+        following = words[index + 1].lower() if index + 1 < len(words) else ""
+        stem, _, ending = word.rpartition("'")
+        if word in _NOT:
+            result += _NOT[word]
+        elif word.endswith("n't") and word[:-3] in _COMMON:
+            result += [word[:-3], "not"]
+        elif stem in _COMMON and ending in _SHORTENED:
+            result += [stem, _SHORTENED[ending]]
+        elif stem in _QUESTION_WORDS and ending == "s" and following in _DETERMINERS:
+            result += [stem, "is"]
+        elif re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", word):
+            result.append(word.replace(",", ""))
+        else:
+            result.append(word)
+    return result
+
+
+def _without_politeness(words: list[str]) -> list[str]:
+    """Drop "Hi," and "please" from the ends, and the question mark."""
+    start, end = 0, len(words)
+    while start < end and (words[start] in _GREETINGS or words[start] in ("please", ",", "!")):
+        start += 1
+    while end > start and words[end - 1] in ("?", ".", "!", "please", "thanks"):
+        end -= 1
+        if words[end] in ("please", "thanks") and end > start and words[end - 1] == ",":
+            end -= 1
+    return words[start:end]
+
+
+def _standard_opening(words: list[str]) -> list[str]:
+    """Different ways to start the same question."""
+    # "Could you please tell me how ..." and "I want to know how ..." are "How ...". But not "Do
+    # you know how to swim?", which asks about someone.
+    text = " ".join(words[:8])
+    asks = re.match(
+        r"(?:(?:can|could|would|will) you (?:please )?)?(?:tell me|show me|explain(?: to me)?)"
+        r" (?=(?:what|which|who|whom|whose|when|where|why|how)\b)"
+        r"|i (?:want|would like) to know (?=(?:what|which|who|whom|whose|when|where|why|how)\b)",
+        text,
     )
-    return known * 5 >= len(words)
+    if asks:
+        words = words[len(asks.group().split()) :]
+
+    # "Tell me the capital of ..." is "What is the capital of ...".
+    if words[:3] == ["tell", "me", "the"] and words[4:5] == ["of"] and words[3] in _PROPERTIES:
+        return ["what", "is", *words[2:]]
+
+    for opening in (
+        ["how", "can", "i"],
+        ["how", "do", "i"],
+        ["how", "to"],
+        ["what", "is", "the", "way", "to"],
+    ):
+        size = len(opening)
+        if words[:size] == opening and len(words) > size and words[size] not in _NOT_A_TASK:
+            return ["how", "do", "i", *words[size:]]
+    return words
 
 
-_QUESTION_WORDS = {"who", "whom", "whose", "when", "where", "why", "from", "not", "than", "into",
-                   "between", "must", "need", "best", "difference"}  # fmt: skip
+def _possessive_to_of(words: list[str]) -> list[str]:
+    result: list[str] = []
+    for word in words:
+        owner = result[-1].removesuffix("'s") if result else ""
+        if word in _PROPERTIES and result and result[-1] != owner and owner[0].isupper():
+            result[-1:] = ["the", word, "of", owner]
+        else:
+            result.append(word)
+    return result
+
+
+def _which_to_what(words: list[str]) -> list[str]:
+    """Before a noun they ask the same. Alone they do not: "Which is it?", "What is it?"."""
+    return [
+        "what"
+        if word == "which" and following[:1].isalpha() and following.lower() not in _COMMON
+        else word
+        for word, following in zip(words, [*words[1:], ""], strict=True)
+    ]

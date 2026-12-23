@@ -1,8 +1,8 @@
 """The semantic cache: finds the reply to an earlier question with the same meaning.
 
-Only the last question may be worded differently. The model, system prompt, earlier messages and
-options must be identical, and so must the facts in the question (see question.py). Only then does
-the similarity of the embeddings decide.
+Only the last question may be worded differently, and only in ways that cannot change what it asks
+(see question.py). The model, system prompt, earlier messages and options must be identical. Then
+the embeddings must agree as well, as a second and independent check.
 """
 
 import asyncio
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import structlog
-from sqlalchemy import delete, func, insert, literal, or_, select
+from sqlalchemy import delete, func, insert, literal, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.auth import AuthenticatedKey
@@ -40,9 +40,7 @@ class SemanticQuestion:
     project_id: int
     secret: str
     context: str
-    words: str
-    words_in_order: str
-    order_matters: bool
+    wording: str
 
 
 def semantic_question(request: ChatRequest, key: AuthenticatedKey) -> SemanticQuestion | None:
@@ -53,8 +51,8 @@ def semantic_question(request: ChatRequest, key: AuthenticatedKey) -> SemanticQu
     if last.get("role") != "user" or not isinstance(last.get("content"), str):
         return None  # Also anything with an image: the question alone would not describe it.
     text: str = last["content"]
-    facts = comparable(text)
-    if facts is None:
+    wording = comparable(text)
+    if wording is None:
         return None
 
     def hashed(purpose: str, content: str) -> str:
@@ -69,9 +67,7 @@ def semantic_question(request: ChatRequest, key: AuthenticatedKey) -> SemanticQu
         project_id=key.project_id,
         secret=key.cache_secret,
         context=hashed("semantic context", canonical(everything_else)),
-        words=hashed("semantic words", "\n".join(facts.words)),
-        words_in_order=hashed("semantic order", "\n".join(facts.in_order)),
-        order_matters=facts.order_matters,
+        wording=hashed("semantic wording", "\n".join(wording)),
     )
 
 
@@ -141,11 +137,7 @@ class SemanticCache:
             .where(
                 SemanticEntry.project_id == question.project_id,
                 SemanticEntry.context == question.context,
-                SemanticEntry.words == question.words,
-                or_(
-                    SemanticEntry.words_in_order == question.words_in_order,
-                    ~SemanticEntry.order_matters & ~literal(question.order_matters),
-                ),
+                SemanticEntry.wording == question.wording,
                 SemanticEntry.embedding_model == self._embedder.model,
                 SemanticEntry.expires_at > func.now(),
             )
@@ -183,9 +175,7 @@ class SemanticCache:
                 literal(uuid.uuid7(), SemanticEntry.id.type),
                 Project.id,
                 literal(question.context),
-                literal(question.words),
-                literal(question.words_in_order),
-                literal(question.order_matters),
+                literal(question.wording),
                 literal(self._embedder.model),
                 literal(vector, SemanticEntry.embedding.type),
                 literal(encoded, SemanticEntry.reply.type),
@@ -202,9 +192,7 @@ class SemanticCache:
             SemanticEntry.id,
             SemanticEntry.project_id,
             SemanticEntry.context,
-            SemanticEntry.words,
-            SemanticEntry.words_in_order,
-            SemanticEntry.order_matters,
+            SemanticEntry.wording,
             SemanticEntry.embedding_model,
             SemanticEntry.embedding,
             SemanticEntry.reply,
