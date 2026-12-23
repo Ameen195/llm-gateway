@@ -57,6 +57,15 @@ class InvalidLimitError(Exception):
         self.param = param
 
 
+class UnpricedOptionError(Exception):
+    """An option that costs more than our prices say, so a budget could not be kept."""
+
+    def __init__(self, param: str, message: str) -> None:
+        super().__init__(message)
+        self.param = param
+        self.message = message
+
+
 def month_of(when: datetime) -> date:
     return when.astimezone(UTC).date().replace(day=1)
 
@@ -95,6 +104,36 @@ def _positive(request: ChatRequest, name: str) -> int | None:
     return value
 
 
+# At the standard price or below. Anything else is refused, unknown names included. That covers
+# Gemini's "priority", which costs up to twice as much, and Groq's "auto", which picks the highest
+# tier available.
+_AFFORDABLE_TIERS = {"default", "standard", "on_demand", "flex"}
+
+
+def refuse_unpriced_options(request: ChatRequest) -> None:
+    options = request.model_extra or {}
+    tier = options.get("service_tier")
+    if tier is not None and not (isinstance(tier, str) and tier in _AFFORDABLE_TIERS):
+        raise UnpricedOptionError(
+            "service_tier",
+            "This project has a budget, so service_tier must be left out or be one of: "
+            f"{', '.join(sorted(_AFFORDABLE_TIERS))}. Other tiers can cost more.",
+        )
+    extra = options.get("extra_body")
+    google = extra.get("google") if isinstance(extra, dict) else None
+    tools = options.get("tools") or []
+    if (
+        not isinstance(tools, list)
+        or any(not isinstance(tool, dict) or tool.get("type") != "function" for tool in tools)
+        or (isinstance(google, dict) and google.get("tools"))
+    ):
+        raise UnpricedOptionError(
+            "tools",
+            "This project has a budget, so only tools of type 'function' are allowed. Tools that "
+            "the provider runs itself, such as web search, can cost extra.",
+        )
+
+
 class BudgetGuard:
     """One request's reservations."""
 
@@ -119,8 +158,11 @@ class BudgetGuard:
         self._this_attempt = _ZERO
 
     def prepare(self, request: ChatRequest) -> ChatRequest:
-        """Add an output limit if the app set neither, so that there is something to reserve."""
-        if self._budget is None or output_limit(request) is not None:
+        """Refuse what cannot be priced, and add an output limit if the app set neither."""
+        if self._budget is None:
+            return request
+        refuse_unpriced_options(request)
+        if output_limit(request) is not None:
             return request
         return request.model_copy(update={"max_tokens": DEFAULT_OUTPUT_LIMIT})
 

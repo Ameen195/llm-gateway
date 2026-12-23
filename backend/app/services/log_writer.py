@@ -56,6 +56,7 @@ class LogWriter:
         max_retry_seconds: float = 30.0,
         write_timeout_seconds: float = 10.0,
         drop_report_seconds: float = 60.0,
+        repeat_seconds: float = 60.0,
         clean_up_batch_size: int = 500,
     ) -> None:
         self._engine = engine
@@ -66,6 +67,8 @@ class LogWriter:
         self._max_retry_seconds = max_retry_seconds
         self._write_timeout_seconds = write_timeout_seconds
         self._drop_report_seconds = drop_report_seconds
+        self._repeat_seconds = repeat_seconds
+        self._last_repetitive: dict[int, float] = {}  # by API key
         self._clean_up_batch_size = clean_up_batch_size
 
         # Entries stay here until they are saved, so the limits cover everything in memory.
@@ -126,6 +129,19 @@ class LogWriter:
     def expect_entry(self) -> None:
         self._expected += 1
         self._check_settled()
+
+    def expect_none(self) -> None:
+        """A request ended that is deliberately not stored."""
+        self._expected -= 1
+        self._check_settled()
+
+    def is_repeat(self, api_key_id: int) -> bool:
+        """Whether this key already had a repetitive ending stored in the last minute."""
+        now = time.monotonic()
+        if now - self._last_repetitive.get(api_key_id, float("-inf")) < self._repeat_seconds:
+            return True
+        self._last_repetitive[api_key_id] = now
+        return False
 
     def put(self, entry: LogEntry | None) -> None:
         """Queue an entry without ever waiting. None means building the entry failed."""

@@ -231,11 +231,18 @@ class RequestRecord:
         error_code: str | None = None,
         *,
         refused: bool = False,
+        repetitive: bool = False,
     ) -> None:
-        """Hand the entry to the writer. Only the first call counts."""
+        """Hand the entry to the writer. Only the first call counts.
+
+        `repetitive` endings are stored at most once a minute for each key.
+        """
         if self._finished:
             return
         self._finished = True
+        if repetitive and self._writer.is_repeat(self._key.id):
+            self._writer.expect_none()
+            return
         entry = None
         try:
             self.end_attempt(status, error_code, refused=refused)

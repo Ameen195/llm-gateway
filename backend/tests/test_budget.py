@@ -81,6 +81,15 @@ def test_images_get_an_allowance_instead_of_their_size() -> None:
     assert usage.prompt == 500 + 2 * 2_000
 
 
+def test_a_long_schema_is_reserved_for() -> None:
+    schema = {"type": "json_schema", "json_schema": {"name": "x" * 10_000}}
+    without, with_schema = (
+        highest_cost_tokens(request()),
+        highest_cost_tokens(request(response_format=schema)),
+    )
+    assert with_schema.prompt - without.prompt > 5_000
+
+
 @pytest.mark.parametrize("name", ["max_tokens", "max_completion_tokens", "n"])
 @pytest.mark.parametrize("value", [0, -5, "100", 1.5, True, 2**40, []])
 def test_a_limit_that_makes_no_sense_cannot_dodge_the_budget(name: str, value: Any) -> None:
@@ -118,6 +127,54 @@ async def test_invalid_limit_is_a_400_only_where_it_matters(gateway: Gateway) ->
     response = await send(gateway, "gemini/ok", max_tokens="lots")
     assert response.status_code == 400
     assert response.json()["error"]["param"] == "max_tokens"
+
+
+FUNCTION = {"type": "function", "function": {"name": "f", "parameters": {}}}
+
+
+@pytest.mark.parametrize(
+    ("options", "param"),
+    [
+        ({"service_tier": "priority"}, "service_tier"),
+        ({"service_tier": "performance"}, "service_tier"),
+        ({"service_tier": "auto"}, "service_tier"),  # On Groq: the highest one available.
+        ({"service_tier": "PRIORITY"}, "service_tier"),
+        ({"service_tier": ["priority"]}, "service_tier"),
+        ({"tools": [{"type": "browser_search"}]}, "tools"),
+        ({"tools": [FUNCTION, {"type": "code_interpreter"}]}, "tools"),
+        ({"tools": [{"google_search": {}}]}, "tools"),
+        ({"tools": {"type": "browser_search"}}, "tools"),
+        ({"extra_body": {"google": {"tools": [{"google_search": {}}]}}}, "tools"),
+    ],
+)
+async def test_options_that_cost_extra_are_refused_only_with_a_budget(
+    gateway: Gateway, options: dict[str, Any], param: str
+) -> None:
+    assert (await send(gateway, "gemini/ok", **options)).status_code == 200
+    await gateway.budget("5")
+    response = await send(gateway, "gemini/ok", **options)
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert (error["code"], error["param"]) == ("unpriced_option", param)
+    assert "budget" in error["message"]
+    assert len(gateway.upstream.requests) == 1
+    assert await gateway.totals() == (Decimal("0.000011"), 0)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"service_tier": None, "tools": None},
+        {"service_tier": "flex", "tools": []},
+        {"service_tier": "default", "tools": [FUNCTION, FUNCTION]},
+        {"service_tier": "on_demand", "extra_body": {"google": {"thinking_config": {}}}},
+    ],
+)
+async def test_ordinary_options_are_allowed_with_a_budget(
+    gateway: Gateway, options: dict[str, Any]
+) -> None:
+    await gateway.budget("5")
+    assert (await send(gateway, "gemini/ok", **options)).status_code == 200
 
 
 # --- Reserving -----------------------------------------------------------------------------
@@ -379,6 +436,37 @@ async def test_over_budget_is_a_clear_429_that_the_sdk_does_not_retry(gateway: G
     assert (await send(gateway, "gemini/ok", max_tokens=100)).status_code == 200
 
 
+async def test_repeated_refusals_do_not_fill_the_log(
+    gateway: Gateway, read_logs: Callable[[], list[dict[str, Any]]]
+) -> None:
+    await gateway.budget("0.01")
+    for number in range(20):
+        assert (await send(gateway, "gemini/ok", stream=number % 2 == 0)).status_code == 429
+    assert [row.error_code for row in await gateway.logs()] == ["budget_exceeded"]
+    refused = [line for line in read_logs() if line.get("status") == 429]
+    assert len(refused) == 20  # The normal log still has every one.
+
+    # Other requests are not affected, and nor are other keys of the same project.
+    assert (await send(gateway, "gemini/ok", max_tokens=100)).status_code == 200
+    assert (await send(gateway, "gemini/500", max_tokens=100)).status_code == 502
+    assert len(await gateway.logs()) == 3
+    first_key, engine = gateway.key, gateway.app.state.engine
+    async with engine.connect() as connection:
+        query = (
+            "SELECT name FROM projects JOIN api_keys ON projects.id = project_id WHERE prefix = :p"
+        )
+        name = await connection.scalar(text(query), {"p": first_key[:11]})
+    gateway.key = await create_key(engine, name)
+    await send(gateway, "gemini/ok")
+    assert len(await gateway.logs()) == 1
+
+    # A minute later the first key gets another row.
+    gateway.key = first_key
+    gateway.app.state.log_writer._repeat_seconds = 0
+    await send(gateway, "gemini/ok")
+    assert len(await gateway.logs()) == 4
+
+
 async def test_a_fallback_that_does_not_fit_is_skipped(gateway: Gateway) -> None:
     await gateway.budget("0.0007")  # One attempt reserves 206 + 100 x 4 = $0.000606.
     await gateway.fall_back(**{"cut-off": ["groq/ok"], "empty": ["groq/unpriced", "groq/ok"]})
@@ -416,7 +504,8 @@ async def test_many_requests_at_once_stay_within_the_budget(gateway: Gateway) ->
     answered = sum(response.status_code == 200 for response in responses)
     # Each really costs 3 x 100 + 3 x 200 = $0.0009.
     assert spent == answered * Decimal("0.0009") <= Decimal("0.1")
-    assert (reserved, len(rows)) == (0, 100)
+    assert reserved == 0
+    assert len(rows) == answered + (answered < 100)  # All refusals share one row.
     assert answered >= 4
 
 

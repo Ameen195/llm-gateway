@@ -102,16 +102,20 @@ real cost replaces that when the request ends, so requests that arrive together 
 project has a budget and the app sets no output limit, the gateway sends `max_tokens: 8192`. After a
 crash a reservation stays counted, so a total can be too high but not too low.
 
+With a budget, options that cost more than the listed prices are refused with a 400: a `service_tier`
+above standard, and tools that the provider runs itself, such as web search.
+
 **Rate limits** are kept in Redis. An allowed request uses 3 commands and a refused one 2, so Upstash's
 free 500,000 a month cover about 166,000 requests. If Redis is down, limits are kept in memory.
 
-Costs assume the providers' standard service tier. Gemini charges more for `service_tier: "priority"`.
+Without a budget those options are allowed, but the logged cost does not include the extra charge.
 
 ## Logging and cost
 
 Every chat request made with a valid key adds a row to `request_logs`: model, status, tokens, cost and
 latency. `request_attempts` has one row for each provider call within it. Requests refused for a missing
-or invalid key, or by the rate limit, add no rows, so nobody can fill the database that way.
+or invalid key, or by the rate limit, add no rows, and those refused by a budget add at most one a
+minute for each key, so nobody can fill the database that way.
 
 - **Cost** is what the calls cost at the provider's paid rate, even if a free tier covered them. It
   includes failed attempts that may be billed, such as timeouts. An unknown price is stored as null,

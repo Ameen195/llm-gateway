@@ -16,6 +16,7 @@ from app.services.budget import (
     BudgetExceededError,
     InvalidLimitError,
     PriceUnknownError,
+    UnpricedOptionError,
     seconds_until_next_month,
 )
 from app.services.request_log import RequestInfo, RequestRecord
@@ -99,6 +100,14 @@ def to_api_error(exc: BaseException) -> ApiError | None:
                 code="invalid_request",
                 param=exc.param,
             )
+        case UnpricedOptionError():
+            return ApiError(
+                400,
+                exc.message,
+                "invalid_request_error",
+                code="unpriced_option",
+                param=exc.param,
+            )
         case DatabaseUnavailableError():
             return ApiError(
                 503,
@@ -120,7 +129,15 @@ def record_failure(
     error = to_api_error(exc)
     status, code = (error.status, error.code) if error else (500, "internal_error")
     refused = isinstance(exc, ProviderError) and exc.refused
-    record.finish("error", already_sent or status, code, refused=refused)
+    record.finish(
+        "error",
+        already_sent or status,
+        code,
+        refused=refused,
+        # Until next month, every request of this project ends the same way. An app that keeps
+        # trying must not fill the table with copies of one fact.
+        repetitive=isinstance(exc, BudgetExceededError),
+    )
 
 
 def request_info(request: Request) -> RequestInfo:
@@ -176,6 +193,7 @@ def add_error_handlers(app: FastAPI) -> None:
         BudgetExceededError,
         PriceUnknownError,
         InvalidLimitError,
+        UnpricedOptionError,
         DatabaseUnavailableError,
     ):
         app.add_exception_handler(expected, _expected_error)
