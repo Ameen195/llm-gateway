@@ -3,7 +3,8 @@
 An OpenAI-compatible proxy between an app and its LLM providers, adding cost tracking, caching,
 fallback, limits and evaluations. **In progress:** the OpenAI-compatible API works with Gemini, Groq
 and a mock provider. Requests are logged with their cost, retried, sent to a fallback model if needed,
-and kept within rate limits and budgets. Caching comes next.
+kept within rate limits and budgets, and answered from a cache if the project wants that. Evaluations
+come next.
 
 ## Run it
 
@@ -96,6 +97,8 @@ These commands run with `docker compose exec api python -m app.cli`:
 | `set-fallback --project demo MODEL FALLBACK...` | Models to try, in order, when one fails |
 | `show-budget --project demo` | This month's spent and reserved amounts |
 | `reservations --project demo` | Money still set aside by requests that crashed, and how to release it |
+| `set-cache --project demo on --hours 24` | Reuse replies to identical requests. `off` stops, and forgets them |
+| `clear-cache --project demo` | Forget everything cached so far |
 
 **Budgets** are kept in Postgres. Before each call the gateway reserves the most it could cost, and the
 real cost replaces that when the request ends, so requests that arrive together cannot overspend. If a
@@ -106,9 +109,39 @@ With a budget, options that cost more than the listed prices are refused with a 
 above standard, and tools that the provider runs itself, such as web search.
 
 **Rate limits** are kept in Redis. An allowed request uses 3 commands and a refused one 2, so Upstash's
-free 500,000 a month cover about 166,000 requests. If Redis is down, limits are kept in memory.
+free 500,000 a month cover about 166,000 requests. The cache adds 1 command for a hit and 2 for a miss,
+which leaves at least 100,000. If Redis is down, limits are kept in memory and nothing is cached.
 
 Without a budget those options are allowed, but the logged cost does not include the extra charge.
+
+## Caching
+
+Off until a project turns it on, because a cache has to store replies. They expire after 1 hour by
+default, and at most after 7 days.
+
+- **When:** only for requests that ask for repeatable answers, with `temperature: 0` or the header
+  `X-Gateway-Cache: on`. `X-Gateway-Cache: off` skips the cache for one request.
+- **What matches:** the same project, model, messages and options. Only `stream` and `stream_options`
+  may differ. The key is a hash made with a secret of the project, so Redis never holds the prompt.
+- **Never kept:** errors, replies that were cut short, answers from a fallback model, and anything over
+  64 KB.
+- **`X-Cache`** says `HIT`, `SEMANTIC` or `MISS`. A hit costs nothing, works even if the budget is used
+  up, and logs the money it saved. It still counts towards the rate limit.
+- **Identical requests at the same time** share one provider call. If the first client leaves, the call
+  goes on for the others. A client that reads very slowly is cut off rather than hold up the rest.
+
+### Semantic cache
+
+`set-cache --project demo on --semantic` also reuses the reply to a question that means the same. This
+is a separate choice for two reasons: every question is sent to Google to be embedded, and Google may use
+text from its free tier to improve its products. And a wrong match gives a wrong answer.
+
+Similar embeddings are not enough for a match, because "with" and "without" look almost the same to them.
+The numbers, dates, names, units, negations and other meaningful words must be the same too, and the model,
+system prompt, earlier messages and options identical. Questions that depend on the time, such as those
+with "today" or "latest", are never matched. The question itself is not stored.
+
+The similarity threshold is provisional until it has been measured on labelled question pairs.
 
 ## Logging and cost
 
