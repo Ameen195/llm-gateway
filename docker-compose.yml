@@ -2,12 +2,10 @@
 # not reachable from the network. Override any value in .env (see .env.example).
 name: llm-gateway
 
-x-backend: &backend
-  build: ./backend
-  environment:
-    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-gateway}:${POSTGRES_PASSWORD:-gateway}@postgres:5432/${POSTGRES_DB:-gateway}
-    REDIS_URL: redis://redis:6379/0
-    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+x-backend-environment: &backend-environment
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-gateway}:${POSTGRES_PASSWORD:-gateway}@postgres:5432/${POSTGRES_DB:-gateway}
+  REDIS_URL: redis://redis:6379/0
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
 services:
   postgres:
@@ -47,14 +45,20 @@ services:
 
   # Runs once and exits. A separate job means several API copies never migrate concurrently.
   migrate:
-    <<: *backend
+    build: ./backend
+    environment: *backend-environment
     command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
         condition: service_healthy
 
   api:
-    <<: *backend
+    build: ./backend
+    environment:
+      <<: *backend-environment
+      # No value means "take it from .env if it is there". Only this container gets them.
+      GEMINI_API_KEY:
+      GROQ_API_KEY:
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:

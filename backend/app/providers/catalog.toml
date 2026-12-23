@@ -1,0 +1,21 @@
+# Every real model the gateway offers. This is the only place model names appear in the app.
+# Free models change often: check the provider's docs, edit this file and restart.
+#
+# Apps call these as "<provider>/<model>", for example "groq/openai/gpt-oss-20b".
+# The mock models are behaviours rather than a list, so they live in mock.py.
+
+[gemini]
+# Docs: https://ai.google.dev/gemini-api/docs/openai, https://ai.google.dev/gemini-api/docs/models
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+models = [
+    "gemini-3.5-flash-lite",
+    "gemini-helium",
+]
+
+[groq]
+# Docs: https://console.groq.com/docs/openai, https://console.groq.com/docs/models
+base_url = "https://api.groq.com/openai/v1"
+models = [
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
+]

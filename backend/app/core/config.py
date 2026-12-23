@@ -21,6 +21,27 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     health_timeout_seconds: float = Field(default=2.0, gt=0)
 
+    # Optional: a provider without a key is switched off.
+    gemini_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
+
+    provider_connect_timeout_seconds: float = Field(default=5.0, gt=0)
+    # Long, because thinking models can be silent for a while before they start writing.
+    provider_first_chunk_timeout_seconds: float = Field(default=60.0, gt=0)
+    # Short, because once a model is writing, a long silence means something broke.
+    provider_chunk_gap_timeout_seconds: float = Field(default=20.0, gt=0)
+    # Without streaming the whole reply arrives at once, thinking time included.
+    provider_response_timeout_seconds: float = Field(default=120.0, gt=0)
+
+    max_request_bytes: int = Field(default=1_000_000, gt=0)
+
+    @field_validator("gemini_api_key", "groq_api_key")
+    @classmethod
+    def _blank_means_unset(cls, value: SecretStr | None) -> SecretStr | None:
+        """.env.example lists the keys with no value, which arrives as an empty string."""
+        stripped = value.get_secret_value().strip() if value else ""
+        return SecretStr(stripped) if stripped else None
+
     @field_validator("database_url")
     @classmethod
     def _require_async_postgres(cls, value: SecretStr) -> SecretStr:

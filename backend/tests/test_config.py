@@ -49,3 +49,13 @@ def test_malformed_url_is_rejected_without_printing_the_password(
 def test_secrets_are_masked_when_printed() -> None:
     settings = Settings()
     assert "hunter2" not in f"{settings!r} {settings} {settings.model_dump_json()}"
+
+
+def test_blank_provider_keys_mean_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "  hunter2\r")
+    settings = Settings()
+    assert settings.gemini_api_key is None
+    assert settings.groq_api_key is not None
+    assert settings.groq_api_key.get_secret_value() == "hunter2"
+    assert "hunter2" not in repr(settings)
