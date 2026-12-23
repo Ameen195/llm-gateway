@@ -7,15 +7,11 @@ The script runs atomically, so simultaneous requests cannot both take the last t
 bills it as one command plus one per redis.call: 3 for an allowed request, 2 for a refused one.
 """
 
-import asyncio
 import math
 import time
 from collections.abc import Callable
 
-import structlog
-from redis.asyncio import Redis
-
-log = structlog.stdlib.get_logger("app.rate_limit")
+from app.core.redis import RedisDownError, RedisLink
 
 # Microseconds, because whole milliseconds are too coarse above 1,000 requests a second. The
 # time comes from the caller: asking Redis for it would be another billed command.
@@ -32,47 +28,28 @@ redis.call('SET', KEYS[1], string.format('%.0f', full_at),
 return 0
 """
 
-_RECHECK_SECONDS = 10.0
-
 
 class RateLimiter:
-    def __init__(
-        self, redis: Redis, *, timeout_seconds: float, clock: Callable[[], float] = time.time
-    ) -> None:
-        self._redis = redis
-        self._script = redis.register_script(SCRIPT)
-        self._timeout_seconds = timeout_seconds
+    def __init__(self, link: RedisLink, *, clock: Callable[[], float] = time.time) -> None:
+        self._link = link
+        self._script = link.redis.register_script(SCRIPT)
         self._clock = clock
         self._memory: dict[str, int] = {}
-        self._redis_works = False
-        self._recheck: asyncio.Task[None] | None = None
-
-    async def start(self) -> None:
-        """Connect now, so the first request does not have to do it within its short limit."""
-        self._redis_works = await self._ping()
-        if not self._redis_works:
-            self._use_memory("startup")
-
-    async def stop(self) -> None:
-        if self._recheck is not None:
-            self._recheck.cancel()
-            await asyncio.gather(self._recheck, return_exceptions=True)
 
     async def take(self, key: str, per_minute: int) -> float:
         """Use one request. Returns 0 if allowed, or the seconds to wait before trying again."""
         now = int(self._clock() * 1_000_000)
         interval = math.ceil(60_000_000 / per_minute)
         burst = max(1, per_minute // 6)  # ten seconds' worth: 10 for the default of 60
-        if self._redis_works:
-            try:
-                async with asyncio.timeout(self._timeout_seconds):
-                    wait = await self._script(keys=[f"rate:{key}"], args=[now, interval, burst])
-                return int(wait) / 1_000_000
-            except Exception as exc:
-                # Allow or refuse from memory. An outage of the cache should not stop every
-                # app, and with one server the limit still holds.
-                self._use_memory(type(exc).__name__)
-        return self._take_from_memory(key, now, interval, burst) / 1_000_000
+        try:
+            wait = await self._link.run(
+                lambda: self._script(keys=[f"rate:{key}"], args=[now, interval, burst])
+            )
+            return int(wait) / 1_000_000
+        except RedisDownError:
+            # Allow or refuse from memory. An outage of the cache should not stop every app, and
+            # with one server the limit still holds.
+            return self._take_from_memory(key, now, interval, burst) / 1_000_000
 
     def _take_from_memory(self, key: str, now: int, interval: int, burst: int) -> int:
         """The same calculation as the script."""
@@ -82,27 +59,3 @@ class RateLimiter:
             return wait
         self._memory[key] = full_at + interval
         return 0
-
-    def _use_memory(self, reason: str) -> None:
-        self._redis_works = False
-        if self._recheck is None or self._recheck.done():
-            log.warning("rate_limits_in_memory", reason=reason)
-            self._recheck = asyncio.create_task(self._wait_for_redis())
-
-    async def _wait_for_redis(self) -> None:
-        """Check from the background, so no request ever waits to find out that it is down."""
-        while True:
-            await asyncio.sleep(_RECHECK_SECONDS)
-            if await self._ping():
-                self._redis_works = True
-                self._memory.clear()
-                log.info("rate_limits_in_redis")
-                return
-
-    async def _ping(self) -> bool:
-        try:
-            async with asyncio.timeout(2):
-                await self._redis.ping()  # Not billed by Upstash.
-        except Exception:
-            return False
-        return True

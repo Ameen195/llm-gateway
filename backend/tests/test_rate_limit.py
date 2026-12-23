@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 import pytest
 from redis.asyncio import Redis
 
-from app.services import rate_limit
+from app.core.redis import RedisLink
 from app.services.rate_limit import SCRIPT, RateLimiter
 from tests.conftest import REDIS_URL
 
@@ -32,14 +32,13 @@ def key() -> str:
 
 @pytest.fixture
 async def limiter(clock: Clock) -> AsyncIterator[RateLimiter]:
-    redis = Redis.from_url(REDIS_URL)
-    limiter = RateLimiter(redis, timeout_seconds=2, clock=clock)
-    await limiter.start()
-    assert limiter._redis_works
-    yield limiter
-    assert limiter._redis_works  # It never fell back to memory by accident.
-    await limiter.stop()
-    await redis.aclose()
+    link = RedisLink(Redis.from_url(REDIS_URL), timeout_seconds=2)
+    await link.start()
+    assert link.works
+    yield RateLimiter(link, clock=clock)
+    assert link.works  # It never fell back to memory by accident.
+    await link.stop()
+    await link.redis.aclose()
 
 
 async def test_burst_then_a_steady_rate(limiter: RateLimiter, clock: Clock, key: str) -> None:
@@ -107,29 +106,31 @@ def test_the_script_uses_two_commands() -> None:
 async def test_redis_down_limits_in_memory_and_goes_back(
     key: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(rate_limit, "_RECHECK_SECONDS", 0.05)
+    monkeypatch.setattr("app.core.redis.RECHECK_SECONDS", 0.05)
     down = Redis.from_url("redis://127.0.0.1:1/0")
-    limiter = RateLimiter(down, timeout_seconds=0.1)
-    await limiter.start()
+    link = RedisLink(down, timeout_seconds=0.1)
+    limiter = RateLimiter(link)
+    await link.start()
     waits = await asyncio.gather(*(limiter.take(key, 60) for _ in range(100)))
     assert waits.count(0) == 10  # Still limited.
 
-    limiter._redis = Redis.from_url(REDIS_URL)
-    limiter._script = limiter._redis.register_script(SCRIPT)
+    link.redis = Redis.from_url(REDIS_URL)
+    limiter._script = link.redis.register_script(SCRIPT)
     async with asyncio.timeout(3):
-        while not limiter._redis_works:
+        while not link.works:
             await asyncio.sleep(0.02)
     assert await limiter.take(key, 60) == 0
-    assert await limiter._redis.exists(f"rate:{key}")
-    await limiter.stop()
-    await limiter._redis.aclose()
+    assert await link.redis.exists(f"rate:{key}")
+    await link.stop()
+    await link.redis.aclose()
     await down.aclose()
 
 
 async def test_a_slow_redis_delays_only_one_request(silent_port: int, key: str) -> None:
     redis = Redis.from_url(f"redis://127.0.0.1:{silent_port}/0")
-    limiter = RateLimiter(redis, timeout_seconds=0.1)
-    limiter._redis_works = True  # It worked a moment ago.
+    link = RedisLink(redis, timeout_seconds=0.1)
+    limiter = RateLimiter(link)
+    link.works = True  # It worked a moment ago.
     started = time.perf_counter()
     assert await limiter.take(key, 60) == 0
     assert 0.08 < time.perf_counter() - started < 0.4
@@ -137,5 +138,5 @@ async def test_a_slow_redis_delays_only_one_request(silent_port: int, key: str) 
     for _ in range(5):
         assert await limiter.take(key, 60) == 0
     assert time.perf_counter() - started < 0.05
-    await limiter.stop()
+    await link.stop()
     await redis.aclose()
