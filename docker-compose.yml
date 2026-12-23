@@ -32,8 +32,11 @@ services:
 
   redis:
     image: redis:8-alpine
-    # Holds only cache entries and rate-limit counters, so nothing is persisted.
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # Holds only cache entries and rate-limit counters, so nothing is persisted. When it is full,
+    # drop random entries, as Upstash does with eviction turned on.
+    command: >-
+      redis-server --save "" --appendonly no
+      --maxmemory 256mb --maxmemory-policy volatile-random
     tmpfs: /data
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
@@ -59,6 +62,7 @@ services:
       # No value means "take it from .env if it is there". Only this container gets them.
       GEMINI_API_KEY:
       GROQ_API_KEY:
+      EMBEDDINGS: ${EMBEDDINGS:-gemini}
     # Streams get 5 seconds to finish and request logs 3 more, so 10 would be too tight.
     stop_grace_period: 15s
     ports:
