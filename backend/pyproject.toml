@@ -8,6 +8,7 @@ dependencies = [
     "asyncpg>=0.32.0",
     "fastapi>=0.168.4",
     "httpx>=0.29.0",
+    "pgvector>=0.5.1",
     "pydantic-settings>=2.16.4",
     "redis>=8.2.1",
     "sqlalchemy[asyncio]>=2.1.10",
@@ -36,6 +37,7 @@ line-length = 100
 select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "S", "SIM", "RUF", "PT"]
 
 [tool.ruff.lint.per-file-ignores]
+"app/services/question.py" = ["SIM905"] # long word lists are easier to read as text
 # Asserts, throwaway credentials, queries built from our own table names, and polling.
 "tests/*" = ["S101", "S105", "S106", "S608", "ASYNC110"]
 
