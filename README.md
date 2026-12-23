@@ -2,7 +2,8 @@
 
 An OpenAI-compatible proxy between an app and its LLM providers, adding cost tracking, caching,
 fallback, limits and evaluations. **In progress:** the OpenAI-compatible API works with Gemini, Groq
-and a mock provider. Logging, cost and caching come next.
+and a mock provider, and every request is logged with its tokens and cost. Fallback, limits and
+caching come next.
 
 ## Run it
 
@@ -70,6 +71,44 @@ If a provider fails after a stream has started, the stream ends with an `error` 
 
 There are separate time limits for connecting (5s), the first chunk (60s), gaps between chunks (20s)
 and a whole reply without streaming (120s). They are settings in `backend/app/core/config.py`.
+
+## Logging and cost
+
+Every chat request made with a valid key adds a row to `request_logs`: model, status, tokens, cost and
+latency. Requests with a missing or invalid key do not, so strangers cannot fill the database.
+
+- **Cost** is what the call costs at the provider's paid rate, even if a free tier covered it. An
+  unknown price is stored as null, not zero.
+- **Thinking tokens** are included. Gemini reports them only in `total_tokens`, so output is counted as
+  total minus prompt.
+- **Cancelled and broken streams** have no final token count. Theirs is estimated from the text, or
+  taken from the provider's running count, and the row is marked `tokens_estimated`.
+- **Prompt and reply text** is not stored. A project can opt in, and then it is kept for 7 days:
+  `docker compose exec api python -m app.cli store-text --project demo on`
+- **Old rows** are deleted after 90 days, at most once a day and only right after new rows are written.
+  A timer would wake Neon for nothing.
+
+### Prices
+
+Prices are in `backend/app/providers/prices.toml`, each with its source and the date it was checked.
+To change one, add a new entry with a later `from` date and restart. Existing entries cannot be
+changed, so older requests keep the price from their own date.
+
+### When logging goes wrong
+
+Rows wait in memory and are written in the background, so logging never slows down or breaks a reply.
+
+| Problem | What happens |
+|---|---|
+| Postgres is down | Rows are kept and retried |
+| 1,000 rows or 20 MB are waiting | New rows are dropped and counted in the log |
+| Normal shutdown or deploy | Open streams get 5 seconds to finish, then waiting rows get 3 seconds to be saved |
+| Hard crash or power cut | Rows still in memory are lost, and nothing can count them |
+
+The last one is a deliberate trade-off. Rows normally wait for a few milliseconds, so a crash loses very
+few. Preventing it would mean writing to Postgres before every reply, which would slow down each
+request and make replies depend on the log database. These logs are for monitoring and estimates, not
+for billing anyone. If they were, that choice would have to change.
 
 ## Health endpoints
 
