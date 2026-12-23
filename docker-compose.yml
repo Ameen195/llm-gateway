@@ -1,0 +1,74 @@
+# Local development. Ports are published on loopback only, so the default password below is
+# not reachable from the network. Override any value in .env (see .env.example).
+name: llm-gateway
+
+x-backend: &backend
+  build: ./backend
+  environment:
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-gateway}:${POSTGRES_PASSWORD:-gateway}@postgres:5432/${POSTGRES_DB:-gateway}
+    REDIS_URL: redis://redis:6379/0
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+services:
+  postgres:
+    # Postgres 18 and pgvector 0.8.7 match Neon.
+    image: pgvector/pgvector:0.8.7-pg18
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gateway}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gateway}
+      POSTGRES_DB: ${POSTGRES_DB:-gateway}
+    volumes:
+      # From Postgres 18 the image keeps its data in /var/lib/postgresql/18/docker, so the
+      # mount goes on the parent. The old path, /var/lib/postgresql/data, would stay empty
+      # and the data would be lost when the container is removed.
+      - postgres_data:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      # -h forces TCP. While initialising a new volume, Postgres runs a temporary server on
+      # the Unix socket only, which would otherwise count as ready too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine
+    # Holds only cache entries and rate-limit counters, so nothing is persisted.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    tmpfs: /data
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Runs once and exits. A separate job means several API copies never migrate concurrently.
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # /livez, not /health: a database outage should not mark the API process as broken.
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/livez', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  postgres_data:

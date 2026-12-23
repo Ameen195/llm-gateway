@@ -1,0 +1,8 @@
+# Allow-list: nothing enters the build context, .env files included, unless named here.
+*
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!migrations
+!app
+**/__pycache__
