@@ -16,6 +16,7 @@ class MockProvider:
     name = "mock"
     models = (
         "echo",  # repeats the last message
+        "fake-price",  # the same, but with a made-up price, to demonstrate budgets and savings
         "slow",  # the same, pausing before every chunk
         "rate-limit",  # always 429
         "error",  # always unavailable
@@ -31,7 +32,7 @@ class MockProvider:
             raise self._unavailable()
         if model == "slow":
             await asyncio.sleep(self._delay_seconds)
-        reply = _last_message(request)
+        reply, finish_reason = _reply(request)
         return {
             "id": f"chatcmpl-mock-{uuid.uuid4().hex}",
             "object": "chat.completion",
@@ -41,7 +42,7 @@ class MockProvider:
                 {
                     "index": 0,
                     "message": {"role": "assistant", "content": reply},
-                    "finish_reason": "stop",
+                    "finish_reason": finish_reason,
                 }
             ],
             "usage": _usage(request, reply),
@@ -55,7 +56,7 @@ class MockProvider:
             "created": int(time.time()),
             "model": model,
         }
-        reply = _last_message(request)
+        reply, finish_reason = _reply(request)
         for index, word in enumerate(re.findall(r"\s*\S+", reply)):
             if model == "slow":
                 await asyncio.sleep(self._delay_seconds)
@@ -65,7 +66,7 @@ class MockProvider:
             yield {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}
         if model == "stream-error":
             raise self._unavailable()
-        yield {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+        yield {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason}]}
         yield {**base, "choices": [], "usage": _usage(request, reply)}
 
     async def aclose(self) -> None:
@@ -87,6 +88,17 @@ class MockProvider:
         return ProviderError(
             "unavailable", self.name, "mock is unavailable.", detail="simulated", refused=refused
         )
+
+
+def _reply(request: ChatRequest) -> tuple[str, str]:
+    """The last message, cut to the token limit as a real provider would."""
+    reply = _last_message(request)
+    options = request.model_extra or {}
+    limit = options.get("max_completion_tokens") or options.get("max_tokens")
+    words = re.findall(r"\s*\S+", reply)
+    if isinstance(limit, int) and 0 < limit < len(words):
+        return "".join(words[:limit]), "length"
+    return reply, "stop"
 
 
 def _last_message(request: ChatRequest) -> str:
