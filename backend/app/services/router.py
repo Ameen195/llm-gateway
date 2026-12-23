@@ -270,8 +270,8 @@ class ProviderRouter:
         """Yield one model's chunks in OpenAI's format.
 
         Providers place token usage differently: on the last content chunk, on every chunk, or
-        on a chunk of its own. Here it is always taken off, then sent as one final chunk, as
-        OpenAI does, and only if the app asked for it.
+        on a chunk of its own. Here it is always taken off, then added as one final chunk, as
+        OpenAI does. `for_client` leaves it out again if the app did not ask for it.
         """
         limit, waiting_for = first_chunk_limit, "first chunk"
         usage: JsonObject | None = None
@@ -295,8 +295,6 @@ class ProviderRouter:
                     if not chunk.get("choices"):
                         continue
                     last = {**chunk, "model": target.name}
-                    if request.wants_usage_chunk:
-                        last["usage"] = None
                     yield last
 
             if last is None:
@@ -310,7 +308,7 @@ class ProviderRouter:
                 if exc.kind in _UNHEALTHY:
                     self._breakers[target.name].record(False)
             raise
-        if request.wants_usage_chunk and usage is not None:
+        if usage is not None:
             yield {**last, "choices": [], "usage": usage}
 
 

@@ -110,6 +110,19 @@ def _positive(request: ChatRequest, name: str) -> int | None:
 _AFFORDABLE_TIERS = {"default", "standard", "on_demand", "flex"}
 
 
+def has_provider_run_tools(request: ChatRequest) -> bool:
+    """Tools the provider runs itself, such as web search, rather than asking the app to."""
+    options = request.model_extra or {}
+    extra = options.get("extra_body")
+    google = extra.get("google") if isinstance(extra, dict) else None
+    tools = options.get("tools") or []
+    return (
+        not isinstance(tools, list)
+        or any(not isinstance(tool, dict) or tool.get("type") != "function" for tool in tools)
+        or bool(isinstance(google, dict) and google.get("tools"))
+    )
+
+
 def refuse_unpriced_options(request: ChatRequest) -> None:
     options = request.model_extra or {}
     tier = options.get("service_tier")
@@ -119,14 +132,7 @@ def refuse_unpriced_options(request: ChatRequest) -> None:
             "This project has a budget, so service_tier must be left out or be one of: "
             f"{', '.join(sorted(_AFFORDABLE_TIERS))}. Other tiers can cost more.",
         )
-    extra = options.get("extra_body")
-    google = extra.get("google") if isinstance(extra, dict) else None
-    tools = options.get("tools") or []
-    if (
-        not isinstance(tools, list)
-        or any(not isinstance(tool, dict) or tool.get("type") != "function" for tool in tools)
-        or (isinstance(google, dict) and google.get("tools"))
-    ):
+    if has_provider_run_tools(request):
         raise UnpricedOptionError(
             "tools",
             "This project has a budget, so only tools of type 'function' are allowed. Tools that "
@@ -177,12 +183,33 @@ class BudgetGuard:
             )
             if price is None:
                 raise PriceUnknownError(f"{provider}/{model}")
-            self._this_attempt = cost_of(usage, price)
-            missing = self._already_risked + self._this_attempt - self._reserved
-            if missing <= 0:
-                return
-            if not await self._add_reservation(missing):
-                raise BudgetExceededError(missing, self._budget)
+            await self._reserve_cost(cost_of(usage, price))
+
+    async def reserve_embedding(self, provider: str, model: str, tokens: int) -> bool:
+        """Set aside the small cost of an embedding. False if not even that fits."""
+        if self._budget is None:
+            return True
+        try:
+            async with database_errors():
+                day = self._started_at.astimezone(UTC).date()
+                price = await self._prices.find(provider, model, day)
+                if price is None:
+                    return False
+                await self._reserve_cost(cost_of(TokenUsage(tokens, 0), price))
+        except BudgetExceededError:
+            return False
+        self.attempt_failed(refused=False)  # Whatever happens next, it may be billed.
+        return True
+
+    async def _reserve_cost(self, cost: Decimal) -> None:
+        budget = self._budget
+        assert budget is not None  # noqa: S101
+        self._this_attempt = cost
+        missing = self._already_risked + cost - self._reserved
+        if missing <= 0:
+            return
+        if not await self._add_reservation(missing):
+            raise BudgetExceededError(missing, budget)
         self._reserved += missing
 
     def attempt_failed(self, *, refused: bool) -> None:

@@ -21,6 +21,7 @@ from app.services.budget import (
 )
 from app.services.request_log import RequestInfo, RequestRecord
 from app.services.router import CircuitOpenError, ModelNotFoundError
+from app.services.shared_calls import SlowReaderError
 
 _STATUS: dict[ErrorKind, int] = {
     "rate_limited": 429,
@@ -99,6 +100,13 @@ def to_api_error(exc: BaseException) -> ApiError | None:
                 "invalid_request_error",
                 code="invalid_request",
                 param=exc.param,
+            )
+        case SlowReaderError():
+            return ApiError(
+                408,
+                "This connection read the stream too slowly, so it was closed.",
+                "invalid_request_error",
+                code="client_too_slow",
             )
         case UnpricedOptionError():
             return ApiError(
@@ -194,6 +202,7 @@ def add_error_handlers(app: FastAPI) -> None:
         PriceUnknownError,
         InvalidLimitError,
         UnpricedOptionError,
+        SlowReaderError,
         DatabaseUnavailableError,
     ):
         app.add_exception_handler(expected, _expected_error)

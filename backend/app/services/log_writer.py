@@ -28,7 +28,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import InstrumentedAttribute
 
-from app.models import MaintenanceRun, RequestAttempt, RequestLog, RequestText
+from app.models import MaintenanceRun, RequestAttempt, RequestLog, RequestText, SemanticEntry
 from app.services.budget import correct_budgets, month_of
 from app.services.pricing import Price, cost_of, load_prices, price_on
 from app.services.request_log import AttemptEntry, LogEntry
@@ -240,7 +240,7 @@ class LogWriter:
             # really added now, or a budget would be corrected twice.
             added = await connection.scalars(
                 insert(RequestLog).on_conflict_do_nothing().returning(RequestLog.id),
-                [_row(entry, costs[entry.id]) for entry in batch],
+                [_row(entry, costs[entry.id], prices) for entry in batch],
             )
             new = set(added)
             new_attempts = [row for entry in batch if entry.id in new for row in attempts[entry.id]]
@@ -286,7 +286,11 @@ class LogWriter:
                 RequestText, RequestText.request_log_id, TEXT_RETENTION_DAYS
             )
             logs = await self._delete_old(RequestLog, RequestLog.id, LOG_RETENTION_DAYS)
-            log.info("old_request_logs_deleted", logs=logs, texts=texts)
+            async with self._engine.begin() as connection:
+                expired = await connection.execute(
+                    delete(SemanticEntry).where(SemanticEntry.expires_at < func.now())
+                )
+            log.info("old_request_logs_deleted", logs=logs, texts=texts, cached=expired.rowcount)
         except Exception as exc:
             log.warning("request_log_clean_up_failed", error=type(exc).__name__)
 
@@ -375,17 +379,29 @@ def _token_columns(attempts: Sequence[AttemptEntry]) -> dict[str, Any]:
     }
 
 
-def _row(entry: LogEntry, cost: Decimal | None) -> dict[str, Any]:
+def _saved(entry: LogEntry, prices: Sequence[Price]) -> Decimal | None:
+    """What the avoided call would have cost today. Null without a hit, or without a price."""
+    if entry.from_cache is None or entry.status != "ok":
+        return None
+    cached = entry.from_cache
+    day = entry.started_at.astimezone(UTC).date()
+    price = price_on(prices, cached.provider, cached.provider_model, day)
+    return None if price is None else cost_of(cached.tokens, price)
+
+
+def _row(entry: LogEntry, cost: Decimal | None, prices: Sequence[Price]) -> dict[str, Any]:
     calls = entry.calls
-    row = asdict(replace(entry, attempts=(), text=None))
-    del row["text"]
+    answered = calls[-1] if calls else entry.from_cache
+    row = asdict(replace(entry, attempts=(), text=None, from_cache=None))
+    del row["text"], row["from_cache"]
     return {
         **row,
         **_token_columns(calls),
         "attempts": len(calls),
-        "provider": calls[-1].provider if calls else None,
-        "provider_model": calls[-1].provider_model if calls else None,
+        "provider": answered.provider if answered else None,
+        "provider_model": answered.provider_model if answered else None,
         "cost_usd": cost,
+        "saved_usd": _saved(entry, prices),
     }
 
 

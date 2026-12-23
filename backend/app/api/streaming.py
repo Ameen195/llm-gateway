@@ -14,6 +14,7 @@ from app.api.errors import record_failure, to_api_error
 from app.core.errors import ClientDisconnectedError
 from app.providers.base import JsonObject, ProviderError
 from app.services.request_log import RequestRecord
+from app.services.shared_calls import SlowReaderError
 
 log = structlog.stdlib.get_logger("app.stream")
 
@@ -45,18 +46,24 @@ async def until_disconnect[T](request: Request, work: Coroutine[Any, Any, T]) ->
 
 
 class EventStream(StreamingResponse):
-    """Sends chunks as Server-Sent Events, and closes their source however the response ends."""
+    """Sends chunks as Server-Sent Events, and closes their source however the response ends.
+
+    `record` is None if something else finishes the request's log entry: a shared provider call
+    can go on after the client that started it has left.
+    """
 
     def __init__(
         self,
         first: JsonObject,
         rest: AsyncGenerator[JsonObject],
-        record: RequestRecord,
+        record: RequestRecord | None,
         headers: dict[str, str],
+        *,
+        include_usage: bool,
     ) -> None:
         self._rest = rest
         self._record = record
-        self._events = _encode(first, rest, record)
+        self._events = _encode(first, rest, record, include_usage)
         super().__init__(
             self._events,
             media_type="text/event-stream",
@@ -74,37 +81,45 @@ class EventStream(StreamingResponse):
             await self._rest.aclose()
             # Does nothing if the stream ended normally or with an error: those are recorded
             # already. What is left is a client that went away, or a shutdown.
-            self._record.finish("cancelled", self.status_code)
+            if self._record is not None:
+                self._record.finish("cancelled", self.status_code)
 
 
 async def _encode(
     first: JsonObject,
     rest: AsyncGenerator[JsonObject],
-    record: RequestRecord,
+    record: RequestRecord | None,
+    include_usage: bool,
 ) -> AsyncGenerator[bytes]:
     finished = False
     try:
-        yield _event(first)
+        yield _event(first, include_usage)
         async for chunk in rest:
-            yield _event(chunk)
+            if chunk.get("choices") or include_usage:
+                yield _event(chunk, include_usage)
         finished = True
-        record.finish("ok", 200)
+        if record is not None:
+            record.finish("ok", 200)
         yield b"data: [DONE]\n\n"
-    except ProviderError as exc:
+    except (ProviderError, SlowReaderError) as exc:
         # The 200 has already been sent, so the error has to travel inside the stream.
         # Leaving out [DONE] tells the client that the reply is incomplete.
         finished = True
-        record_failure(record, exc, already_sent=200)
+        if record is not None:
+            record_failure(record, exc, already_sent=200)
         error = to_api_error(exc)
         assert error is not None  # noqa: S101
         yield _event(error.body)
     except Exception as exc:
-        record_failure(record, exc, already_sent=200)
+        if record is not None:
+            record_failure(record, exc, already_sent=200)
         raise
     finally:
         if not finished:
             log.info("client_disconnected", stage="streaming")
 
 
-def _event(payload: JsonObject) -> bytes:
+def _event(payload: JsonObject, include_usage: bool = False) -> bytes:
+    if include_usage and payload.get("choices"):
+        payload = {**payload, "usage": None}  # As OpenAI does on every chunk but the last.
     return f"data: {json.dumps(payload, separators=(',', ':'))}\n\n".encode()

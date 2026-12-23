@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.providers.catalog import load_catalog
+from app.providers.embeddings import MockEmbedder
 from app.providers.mock import MockProvider
 from app.services.pricing import (
     Price,
@@ -106,6 +107,7 @@ def test_every_model_has_a_price() -> None:
     offered = {("mock", model) for model in MockProvider.models}
     offered |= {("gemini", model) for model in catalog.gemini.models}
     offered |= {("groq", model) for model in catalog.groq.models}
+    offered |= {("gemini", catalog.embedding.model), ("mock", MockEmbedder.model)}
 
     today = datetime.now(UTC).date()
     priced = {
@@ -125,7 +127,7 @@ def test_price_file_entries_are_usable() -> None:
         if entry.provider != "mock":
             assert entry.source.startswith("https://")
             assert entry.input_price > 0
-            assert entry.output_price > 0
+            assert (entry.output_price > 0) is ("embedding" not in entry.model)
     # Written as 0.30 in the file. A float would arrive as 0.299999999999999988897769753748.
     [lite] = [entry for entry in entries if entry.model == "gemini-3.5-flash-lite"]
     assert str(lite.input_price) == "0.30"

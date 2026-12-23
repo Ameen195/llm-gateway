@@ -49,6 +49,7 @@ def chunk(content: str | None = None, **extra: Any) -> dict[str, Any]:
 
 
 USAGE = {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+TOOL_CALL = {"type": "function", "function": {"name": "find", "arguments": '{"q":1}'}}
 HELIUM_USAGE = {"completion_tokens": 35, "prompt_tokens": 82, "total_tokens": 319}
 _USAGE_BY_MODEL = {"thinks-out-of-sight": HELIUM_USAGE, "no-usage": None}
 
@@ -61,6 +62,9 @@ class FakeProvider:
     authorization: list[str] = field(default_factory=list)
     # What a model should do next, instead of what its name says: {"ok": ["500", "ok"]}.
     plan: dict[str, list[str]] = field(default_factory=dict)
+    embedding: str = "works"
+    embedded: list[dict[str, Any]] = field(default_factory=list)
+    embedding_keys: list[str] = field(default_factory=list)
     received: asyncio.Event = field(default_factory=asyncio.Event)
     stream_closed: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -71,6 +75,12 @@ class FakeProvider:
         "thinks-out-of-sight",
         "no-usage",
         "unpriced",
+        "unique",
+        "calls-tool",
+        "hits-limit",
+        "filtered",
+        "long",
+        "paced",
         "unusual-characters",
         "slow-start",
         "silent",
@@ -99,7 +109,26 @@ class FakeProvider:
 
     @property
     def app(self) -> Starlette:
-        return Starlette(routes=[Route("/v1/chat/completions", self._chat, methods=["POST"])])
+        return Starlette(
+            routes=[
+                Route("/v1/chat/completions", self._chat, methods=["POST"]),
+                Route("/v1beta/models/{model}", self._embed, methods=["POST"]),
+            ]
+        )
+
+    async def _embed(self, request: Request) -> Response:
+        """Google's embedContent. `embedding` says what to do instead of answering."""
+        self.embedded.append(await request.json())
+        self.embedding_keys.append(request.headers["x-goog-api-key"])
+        if self.embedding == "hangs":
+            await asyncio.wait_for(self._disconnected(request), 10)
+        if self.embedding == "fails":
+            return JSONResponse({"error": {"message": "overloaded"}}, 503)
+        size = 5 if self.embedding == "wrong-size" else 768
+        vector = [1.0] + [0.0] * (size - 1)
+        return JSONResponse(
+            {"embedding": {"values": vector}, "usageMetadata": {"promptTokenCount": 12}}
+        )
 
     async def _chat(self, request: Request) -> Response:
         body = await request.json()
@@ -109,6 +138,9 @@ class FakeProvider:
         model: str = body["model"]
         if self.plan.get(model):
             model = self.plan[model].pop(0)
+        if model == "slow-401":
+            await asyncio.sleep(0.2)
+            model = "401"
         if model[:3].isdecimal():
             return self._error(model, request.headers["authorization"])
         if model == "silent":
@@ -120,8 +152,17 @@ class FakeProvider:
             return StreamingResponse(self._stream(model), media_type="text/event-stream")
         if model == "not-json":
             return Response("<html>oops</html>")
-        message = {"role": "assistant", "content": "Hello there"}
-        choices = [{"index": 0, "message": message, "finish_reason": "stop"}]
+        message: dict[str, Any] = {"role": "assistant", "content": "Hello there"}
+        finish = {"hits-limit": "length", "filtered": "content_filter"}.get(model, "stop")
+        if model == "unique":
+            message["content"] = f"Answer {len(self.requests)}"
+            await asyncio.sleep(0.2)
+        elif model == "long":
+            message["content"] = "x" * 70_000
+        elif model == "calls-tool":
+            message |= {"content": None, "tool_calls": [{"id": "call_1", **TOOL_CALL}]}
+            finish = "tool_calls"
+        choices = [{"index": 0, "message": message, "finish_reason": finish}]
         return JSONResponse(
             {
                 "id": "up-1",
@@ -176,6 +217,50 @@ class FakeProvider:
             )
             yield chunk(" sheep", usage=HELIUM_USAGE)
             await asyncio.sleep(10)
+        if model == "unique":
+            number = len(self.requests)
+            yield chunk("Answer")
+            await asyncio.sleep(0.2)
+            yield chunk(f" {number}")
+            yield chunk(None, usage=USAGE)
+            yield "[DONE]"
+            return
+        if model == "paced":
+            for word in range(10):
+                yield chunk(f"{word} ")
+                await asyncio.sleep(0.05)
+            yield chunk(None, usage=USAGE)
+            yield "[DONE]"
+            return
+        if model == "long":
+            for _ in range(70):
+                yield chunk("x" * 1_000)
+            yield chunk(None, usage=USAGE)
+            yield "[DONE]"
+            return
+        if model == "calls-tool":
+            call = {"index": 0, "id": "call_1", "type": "function"}
+            start = {"function": {"name": "find", "arguments": ""}}
+            for part in (
+                {**call, **start},
+                *({"index": 0, "function": {"arguments": a}} for a in ('{"q"', ":1}")),
+            ):
+                item = chunk("")
+                item["choices"][0]["delta"] = {"tool_calls": [part]}
+                yield item
+            last = chunk(None, usage=USAGE)
+            last["choices"][0]["finish_reason"] = "tool_calls"
+            yield last
+            yield "[DONE]"
+            return
+        if model in ("hits-limit", "filtered"):
+            yield chunk("Hello")
+            last = chunk(None, usage=USAGE)
+            reasons = {"hits-limit": "length", "filtered": "content_filter"}
+            last["choices"][0]["finish_reason"] = reasons[model]
+            yield last
+            yield "[DONE]"
+            return
         if model == "no-usage":
             yield chunk("Hello there")
             yield chunk(None)

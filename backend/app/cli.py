@@ -9,8 +9,10 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.auth import (
+    clear_cache,
     create_key,
     revoke_key,
+    set_cache,
     set_fallbacks,
     set_rate_limit,
     set_text_storage,
@@ -50,6 +52,27 @@ async def _store_text(engine: AsyncEngine, project: str, enabled: bool) -> int:
 def _no_project(name: str) -> int:
     print(f"No project is called {name!r}", file=sys.stderr)
     return 1
+
+
+async def _cache(engine: AsyncEngine, project: str, state: str, hours: int, semantic: bool) -> int:
+    if state == "off":
+        if not await set_cache(engine, project, None):
+            return _no_project(project)
+        print(f"{project}: cache off, and everything cached is forgotten", file=sys.stderr)
+        return 0
+    if not await set_cache(engine, project, hours * 3600, semantic=semantic):
+        return _no_project(project)
+    also = ", also for questions with the same meaning" if semantic else ""
+    period = "1 hour" if hours == 1 else f"{hours} hours"
+    print(f"{project}: replies are cached for {period}{also}", file=sys.stderr)
+    return 0
+
+
+async def _clear_cache(engine: AsyncEngine, project: str) -> int:
+    if not await clear_cache(engine, project):
+        return _no_project(project)
+    print(f"{project}: everything cached is forgotten", file=sys.stderr)
+    return 0
 
 
 async def _rate_limit(engine: AsyncEngine, prefix: str, per_minute: int) -> int:
@@ -121,6 +144,12 @@ def _dollars(value: str) -> Decimal | None:
     return amount
 
 
+def _cache_hours(value: str) -> int:
+    if not value.isdecimal() or not 0 < int(value) <= 168:
+        raise argparse.ArgumentTypeError("must be a whole number of hours, from 1 to 168 (7 days)")
+    return int(value)
+
+
 def _positive(value: str) -> int:
     if not value.isdecimal() or not 0 < int(value) <= 1_000_000:
         raise argparse.ArgumentTypeError("must be a whole number from 1 to 1000000")
@@ -151,6 +180,23 @@ async def main(arguments: list[str]) -> int:
     rate = commands.add_parser("set-rate-limit", help="limit a key's requests per minute")
     rate.add_argument("prefix", help="the key's first 11 characters")
     rate.add_argument("per_minute", type=_positive)
+    cache = commands.add_parser(
+        "set-cache",
+        help="reuse replies to identical requests",
+        description="Reuse replies to identical requests with temperature 0, or with the header "
+        "X-Gateway-Cache: on. Replies are then stored until they expire.",
+    )
+    cache.add_argument("--project", required=True)
+    cache.add_argument("state", choices=["on", "off"])
+    cache.add_argument("--hours", type=_cache_hours, default=1, help="1 to 168, default: 1")
+    cache.add_argument(
+        "--semantic",
+        action="store_true",
+        help="also reuse replies to questions with the same meaning. Sends each question to "
+        "Google, which may use text from its free tier to improve its products",
+    )
+    clear = commands.add_parser("clear-cache", help="forget a project's cached replies")
+    clear.add_argument("--project", required=True)
     fallback = commands.add_parser(
         "set-fallback",
         help="choose which models to try when one fails",
@@ -190,6 +236,12 @@ async def main(arguments: list[str]) -> int:
             return await _create(engine, options.project)
         if options.command == "store-text":
             return await _store_text(engine, options.project, options.state == "on")
+        if options.command == "set-cache":
+            return await _cache(
+                engine, options.project, options.state, options.hours, options.semantic
+            )
+        if options.command == "clear-cache":
+            return await _clear_cache(engine, options.project)
         if options.command == "set-rate-limit":
             return await _rate_limit(engine, options.prefix, options.per_minute)
         if options.command == "set-fallback":
