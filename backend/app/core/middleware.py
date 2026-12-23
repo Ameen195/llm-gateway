@@ -1,6 +1,6 @@
-"""Request IDs and the one-line-per-request log.
+"""Request IDs, the one-line-per-request log, and the request size limit.
 
-This is a plain ASGI middleware rather than Starlette's BaseHTTPMiddleware (what
+These are plain ASGI middlewares rather than Starlette's BaseHTTPMiddleware (what
 `@app.middleware("http")` uses). BaseHTTPMiddleware runs the endpoint in a separate task and
 relays the body through a queue, which gets in the way of streaming and of noticing that the
 client disconnected. Wrapping `send` adds nothing between the endpoint and the client.
@@ -14,6 +14,8 @@ import structlog
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.core.errors import ApiError
 
 REQUEST_ID_HEADER = "X-Request-ID"
 # Callers may supply their own ID to correlate logs, but it ends up in our logs and response
@@ -58,9 +60,9 @@ class RequestContextMiddleware:
                     # Part of the response is already out. Re-raise so the server drops the
                     # connection and the client can tell the response is incomplete.
                     raise
+                error = ApiError(500, "Internal server error", "server_error").body["error"]
                 response = JSONResponse(
-                    {"error": {"message": "Internal server error", "request_id": request_id}},
-                    status_code=500,
+                    {"error": {**error, "request_id": request_id}}, status_code=500
                 )
                 await response(scope, receive, send_with_request_id)
             finally:
@@ -73,3 +75,51 @@ class RequestContextMiddleware:
                     status=status,
                     duration_ms=round((time.perf_counter() - started) * 1000, 2),
                 )
+
+
+class BodyLimitMiddleware:
+    """Reads the request body, up to a limit, before the app sees any of it."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        too_large = ApiError(
+            413,
+            f"Request body is larger than {self.max_bytes} bytes.",
+            "invalid_request_error",
+            code="request_too_large",
+        )
+        declared = Headers(scope=scope).get("Content-Length", "")
+        if declared.isdecimal() and int(declared) > self.max_bytes:
+            await too_large.response()(scope, receive, send)
+            return
+
+        # Count what arrives as well: chunked uploads declare no length.
+        body = bytearray()
+        more = True
+        while more:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            body += message.get("body", b"")
+            more = message.get("more_body", False)
+            if len(body) > self.max_bytes:
+                await too_large.response()(scope, receive, send)
+                return
+
+        delivered = False
+
+        async def replay() -> Message:
+            nonlocal delivered
+            if delivered:
+                return await receive()  # From here on, only the disconnect message.
+            delivered = True
+            return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+        await self.app(scope, replay, send)

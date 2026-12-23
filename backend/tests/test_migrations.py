@@ -1,5 +1,4 @@
 import asyncio
-from pathlib import Path
 
 import pytest
 from alembic import command
@@ -7,9 +6,7 @@ from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.conftest import REDIS_URL
-
-ALEMBIC_INI = Path(__file__).parent.parent / "alembic.ini"
+from tests.conftest import ALEMBIC_INI, REDIS_URL
 
 
 async def _has_pgvector(url: str) -> bool:

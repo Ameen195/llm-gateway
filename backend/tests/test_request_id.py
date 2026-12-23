@@ -71,7 +71,13 @@ async def test_unhandled_error_returns_500_with_the_id_and_no_details(read_logs:
     request_id = response.headers["X-Request-ID"]
     assert response.status_code == 500
     assert response.json() == {
-        "error": {"message": "Internal server error", "request_id": request_id}
+        "error": {
+            "message": "Internal server error",
+            "type": "server_error",
+            "param": None,
+            "code": None,
+            "request_id": request_id,
+        }
     }
     lines = read_logs()
     assert request_line(lines)["status"] == 500

@@ -3,21 +3,25 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health
+from app.api import gateway, health
+from app.api.errors import add_error_handlers
 from app.core.config import Settings
 from app.core.database import create_engine
 from app.core.logging import configure_logging
-from app.core.middleware import RequestContextMiddleware
+from app.core.middleware import BodyLimitMiddleware, RequestContextMiddleware
 from app.core.redis import create_redis
+from app.providers.catalog import Catalog, load_catalog
+from app.services.router import build_router
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, catalog: Catalog | None = None) -> FastAPI:
     """Application factory: `uvicorn app.main:create_app --factory`.
 
     A factory rather than a module-level `app` means importing this module has no side
-    effects, and each test can build an app with its own settings.
+    effects, and each test can build an app with its own settings and providers.
     """
     settings = settings or Settings()
+    catalog = catalog or load_catalog()
     configure_logging(settings.log_level)
 
     @asynccontextmanager
@@ -26,14 +30,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Postgres or Redis is down.
         app.state.engine = create_engine(settings)
         app.state.redis = create_redis(settings)
+        app.state.providers = build_router(settings, catalog)
         try:
             yield
         finally:
+            await app.state.providers.aclose()
             await app.state.redis.aclose()
             await app.state.engine.dispose()
 
     app = FastAPI(title="LLM Gateway", lifespan=lifespan)
     app.state.settings = settings
+    # The last one added runs first, so even a rejected body gets a request ID and a log line.
+    app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(RequestContextMiddleware)
+    add_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(gateway.router)
     return app
