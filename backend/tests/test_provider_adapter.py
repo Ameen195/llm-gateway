@@ -75,9 +75,10 @@ async def test_provider_errors(
     assert response.headers.get("Retry-After") == ("7" if model == "429" else None)
 
     logs = read_logs()
-    assert [line["kind"] for line in logs if line["event"] == "provider_error"] == [
+    # One line for each call: some of these errors are retried.
+    assert {line["kind"] for line in logs if line["event"] == "provider_error"} == {
         code.removeprefix("provider_")
-    ]
+    }
     # The fake quotes our provider key in its errors, as real providers sometimes do.
     for secret in (GEMINI_KEY, gateway.key):
         assert secret not in response.text

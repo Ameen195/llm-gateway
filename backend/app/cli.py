@@ -1,14 +1,25 @@
-"""Manage keys, prices and text storage: `python -m app.cli --help`."""
+"""Manage keys, limits, fallbacks and prices: `python -m app.cli --help`."""
 
 import argparse
 import asyncio
 import sys
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.auth import create_key, revoke_key, set_text_storage
+from app.core.auth import (
+    create_key,
+    revoke_key,
+    set_fallbacks,
+    set_rate_limit,
+    set_text_storage,
+)
 from app.core.config import Settings
 from app.core.database import create_engine
+from app.providers.catalog import load_catalog
+from app.providers.mock import MockProvider
+from app.services.budget import budget_status, old_reservations, set_budget
 from app.services.pricing import PriceConflictError, load_price_file, sync_prices
 
 
@@ -36,6 +47,83 @@ async def _store_text(engine: AsyncEngine, project: str, enabled: bool) -> int:
     return 1
 
 
+def _no_project(name: str) -> int:
+    print(f"No project is called {name!r}", file=sys.stderr)
+    return 1
+
+
+async def _rate_limit(engine: AsyncEngine, prefix: str, per_minute: int) -> int:
+    if await set_rate_limit(engine, prefix, per_minute):
+        print(f"{prefix} may now make {per_minute} requests a minute", file=sys.stderr)
+        return 0
+    print(f"No active key starts with {prefix!r}", file=sys.stderr)
+    return 1
+
+
+async def _fallback(engine: AsyncEngine, project: str, model: str, chain: list[str]) -> int:
+    catalog = load_catalog()
+    known = {f"mock/{name}" for name in MockProvider.models}
+    known |= {f"gemini/{name}" for name in catalog.gemini.models}
+    known |= {f"groq/{name}" for name in catalog.groq.models}
+    unknown = [name for name in (model, *chain) if name not in known]
+    if unknown:
+        print(f"Unknown model: {', '.join(unknown)}", file=sys.stderr)
+        return 1
+    if not await set_fallbacks(engine, project, {model: chain}):
+        return _no_project(project)
+    state = f"then tries {', then '.join(chain)}" if chain else "has no fallback"
+    print(f"{project}: {model} {state}", file=sys.stderr)
+    return 0
+
+
+async def _budget(engine: AsyncEngine, project: str, budget: Decimal | None) -> int:
+    if not await set_budget(engine, project, budget):
+        return _no_project(project)
+    return await _show_budget(engine, project)
+
+
+async def _show_budget(engine: AsyncEngine, project: str) -> int:
+    status = await budget_status(engine, project)
+    if status is None:
+        return _no_project(project)
+    limit = "no budget" if status["budget"] is None else f"budget ${status['budget']:.2f}"
+    print(
+        f"{project}, {status['month']:%B %Y}: {limit}, spent ${status['spent']:.6f}, "
+        f"reserved ${status['reserved']:.6f}"
+    )
+    return 0
+
+
+async def _reservations(engine: AsyncEngine, project: str, minutes: int, release: bool) -> int:
+    if await budget_status(engine, project) is None:
+        return _no_project(project)
+    rows = await old_reservations(engine, project, timedelta(minutes=minutes), release=release)
+    for row in rows:
+        print(f"{row.created_at:%Y-%m-%d %H:%M} UTC  ${row.amount_usd:.6f}  {row.request_log_id}")
+    total = sum((row.amount_usd for row in rows), Decimal(0))
+    action = "released" if release else "found, use --release to stop counting them"
+    print(f"{len(rows)} older than {minutes} minutes, ${total:.6f}: {action}", file=sys.stderr)
+    return await _show_budget(engine, project)
+
+
+def _dollars(value: str) -> Decimal | None:
+    if value == "none":
+        return None
+    try:
+        amount = Decimal(value)
+    except InvalidOperation:
+        amount = Decimal(-1)
+    if not amount.is_finite() or not 0 <= amount < 1_000_000_000:
+        raise argparse.ArgumentTypeError("must be an amount in dollars, such as 5.00, or none")
+    return amount
+
+
+def _positive(value: str) -> int:
+    if not value.isdecimal() or not 0 < int(value) <= 1_000_000:
+        raise argparse.ArgumentTypeError("must be a whole number from 1 to 1000000")
+    return int(value)
+
+
 async def _sync_prices(engine: AsyncEngine) -> int:
     entries = load_price_file()
     try:
@@ -57,6 +145,39 @@ async def main(arguments: list[str]) -> int:
     store = commands.add_parser("store-text", help="save a project's prompts and replies, or stop")
     store.add_argument("--project", required=True)
     store.add_argument("state", choices=["on", "off"])
+    rate = commands.add_parser("set-rate-limit", help="limit a key's requests per minute")
+    rate.add_argument("prefix", help="the key's first 11 characters")
+    rate.add_argument("per_minute", type=_positive)
+    fallback = commands.add_parser(
+        "set-fallback",
+        help="choose which models to try when one fails",
+        description="Choose which models to try, in order, when one fails. Prompts are then also "
+        "sent to those providers. Leave out FALLBACK to turn it off for a model.",
+    )
+    fallback.add_argument("--project", required=True)
+    fallback.add_argument("model")
+    fallback.add_argument("fallback", nargs="*")
+    budget = commands.add_parser("set-budget", help="limit what a project may spend each month")
+    budget.add_argument("--project", required=True)
+    budget.add_argument("amount", type=_dollars, help="US dollars per calendar month, or none")
+    show = commands.add_parser("show-budget", help="show this month's spent and reserved amounts")
+    show.add_argument("--project", required=True)
+    held = commands.add_parser(
+        "reservations",
+        help="show reservations left behind by a crash, and release them",
+        description="Before each provider call the gateway reserves the most it could cost. That "
+        "is replaced by the real cost when the request ends. If the gateway crashes, or a log row "
+        "is dropped, the reservation stays and counts against the budget until the month ends.",
+        epilog="RISK: releasing assumes these requests cost nothing, but the provider may have "
+        "billed them. The total can then be too low and the project can go over its budget. Only "
+        "release reservations older than your longest request. If one is in fact still running, "
+        "its cost is added when it ends, but until then the budget looks emptier than it is.",
+    )
+    held.add_argument("--project", required=True)
+    held.add_argument(
+        "--older-than", type=_positive, default=60, metavar="MINUTES", help="default: 60"
+    )
+    held.add_argument("--release", action="store_true", help="stop counting them (see RISK)")
     commands.add_parser("sync-prices", help="copy new entries in prices.toml to the database")
     options = parser.parse_args(arguments)
 
@@ -66,6 +187,16 @@ async def main(arguments: list[str]) -> int:
             return await _create(engine, options.project)
         if options.command == "store-text":
             return await _store_text(engine, options.project, options.state == "on")
+        if options.command == "set-rate-limit":
+            return await _rate_limit(engine, options.prefix, options.per_minute)
+        if options.command == "set-fallback":
+            return await _fallback(engine, options.project, options.model, options.fallback)
+        if options.command == "set-budget":
+            return await _budget(engine, options.project, options.amount)
+        if options.command == "show-budget":
+            return await _show_budget(engine, options.project)
+        if options.command == "reservations":
+            return await _reservations(engine, options.project, options.older_than, options.release)
         if options.command == "sync-prices":
             return await _sync_prices(engine)
         return await _revoke(engine, options.prefix)

@@ -32,6 +32,16 @@ class Settings(BaseSettings):
     provider_chunk_gap_timeout_seconds: float = Field(default=20.0, gt=0)
     # Without streaming the whole reply arrives at once, thinking time included.
     provider_response_timeout_seconds: float = Field(default=120.0, gt=0)
+    # The same, while another model is left to try. It must be well below the deadline, or a
+    # model that hangs would use up all the time and the fallback would never run.
+    provider_response_timeout_with_fallback_seconds: float = Field(default=60.0, gt=0)
+
+    # For all attempts together, up to the first chunk or the complete reply.
+    request_deadline_seconds: float = Field(default=120.0, gt=0)
+    retry_wait_seconds: float = Field(default=0.5, gt=0)
+
+    # Redis only holds rate limits. Rather than wait for it, count in memory.
+    redis_timeout_seconds: float = Field(default=0.1, gt=0)
 
     max_request_bytes: int = Field(default=1_000_000, gt=0)
 

@@ -213,6 +213,44 @@ class Gateway:
             **{"base_url": f"{self.url}/v1", "api_key": self.key, "max_retries": 0, **options}
         )
 
+    async def change(self, table: str, **values: Any) -> None:
+        """Change a setting of this gateway's project or key."""
+        where = "id = (SELECT project_id FROM api_keys WHERE prefix = :prefix)"
+        columns = ", ".join(f"{name} = :{name}" for name in values)
+        query = text(f"UPDATE {table} SET {columns} WHERE ").text
+        query += where if table == "projects" else "prefix = :prefix"
+        async with self.app.state.engine.begin() as connection:
+            await connection.execute(text(query), {"prefix": self.key[:11], **values})
+
+    async def fall_back(self, **chains: list[str]) -> None:
+        """fall_back(ok=["groq/ok"]) means: after gemini/ok, try groq/ok."""
+        chains = {f"gemini/{model}": chain for model, chain in chains.items()}
+        await self.change("projects", fallbacks=json.dumps(chains))
+
+    async def budget(self, dollars: str) -> None:
+        await self.change("projects", monthly_budget_usd=Decimal(dollars))
+
+    async def totals(self) -> tuple[Any, Any]:
+        """(spent, reserved) for this project, over all months."""
+        query = text(
+            "SELECT coalesce(sum(spent_usd), 0), coalesce(sum(reserved_usd), 0) FROM budget_months"
+            " JOIN api_keys USING (project_id) WHERE prefix = :prefix"
+        )
+        async with self.app.state.engine.connect() as connection:
+            row = (await connection.execute(query, {"prefix": self.key[:11]})).one()
+        return row[0], row[1]
+
+    async def attempts(self) -> list[Row[Any]]:
+        """This project's provider calls, oldest first."""
+        await self.logs()
+        query = text(
+            "SELECT request_attempts.* FROM request_attempts JOIN request_logs"
+            " ON request_logs.id = request_log_id JOIN api_keys ON api_keys.id = api_key_id"
+            " WHERE prefix = :prefix ORDER BY request_logs.id, number"
+        )
+        async with self.app.state.engine.connect() as connection:
+            return list(await connection.execute(query, {"prefix": self.key[:11]}))
+
     async def logs(self) -> list[Row[Any]]:
         """This project's request logs, oldest first, once the writer has caught up."""
         async with asyncio.timeout(5):
@@ -241,13 +279,16 @@ async def running_gateway(database_url: str, **overrides: Any) -> AsyncIterator[
                 "database_url": SecretStr(database_url),
                 "gemini_api_key": SecretStr(GEMINI_KEY),
                 "groq_api_key": SecretStr(GROQ_KEY),
+                "retry_wait_seconds": 0.01,
                 **overrides,
             }
         )
         app = create_app(settings, Catalog(gemini=provider, groq=provider))
         async with serve(app) as url:
             key = await create_key(app.state.engine, f"project-{uuid.uuid4().hex}")
-            yield Gateway(url, key, app, upstream)
+            gateway = Gateway(url, key, app, upstream)
+            await gateway.change("api_keys", requests_per_minute=60_000)  # Not in the way.
+            yield gateway
 
 
 @pytest.fixture

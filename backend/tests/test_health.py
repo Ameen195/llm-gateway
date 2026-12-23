@@ -97,11 +97,13 @@ async def test_livez_does_not_touch_postgres_or_redis() -> None:
     port = server.sockets[0].getsockname()[1]
     app = create_app(make_settings(database_url=postgres_at(port), redis_url=redis_at(port)))
     async with server, running(app) as client:
-        response = await client.get("/livez")
+        at_startup = connections  # The app checks once whether Redis works.
+        for _ in range(3):
+            response = await client.get("/livez")
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}
-        assert connections == 0
+        assert connections == at_startup
 
-        # Prove the counter works, so the zero above means something.
+        # Prove the counter works, so the lack of change above means something.
         await client.get("/health")
-        assert connections > 0
+        assert connections > at_startup

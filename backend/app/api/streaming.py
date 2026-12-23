@@ -10,7 +10,7 @@ from fastapi import Request
 from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-from app.api.errors import from_provider_error, record_failure
+from app.api.errors import record_failure, to_api_error
 from app.core.errors import ClientDisconnectedError
 from app.providers.base import JsonObject, ProviderError
 from app.services.request_log import RequestRecord
@@ -52,6 +52,7 @@ class EventStream(StreamingResponse):
         first: JsonObject,
         rest: AsyncGenerator[JsonObject],
         record: RequestRecord,
+        headers: dict[str, str],
     ) -> None:
         self._rest = rest
         self._record = record
@@ -60,7 +61,7 @@ class EventStream(StreamingResponse):
             self._events,
             media_type="text/event-stream",
             # Ask proxies, such as Render's, to pass chunks on rather than collect them.
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            headers={**headers, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -94,7 +95,9 @@ async def _encode(
         # Leaving out [DONE] tells the client that the reply is incomplete.
         finished = True
         record_failure(record, exc, already_sent=200)
-        yield _event(from_provider_error(exc).body)
+        error = to_api_error(exc)
+        assert error is not None  # noqa: S101
+        yield _event(error.body)
     except Exception as exc:
         record_failure(record, exc, already_sent=200)
         raise

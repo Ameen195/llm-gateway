@@ -1,19 +1,25 @@
 """Turns every exception a request can end with into an OpenAI-style error response."""
 
 import asyncio
+import math
+from datetime import UTC, datetime
 
-import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from starlette.responses import Response
 
+from app.core.database import DatabaseUnavailableError
 from app.core.errors import ApiError, ClientDisconnectedError
 from app.providers.base import ErrorKind, ProviderError
+from app.services.budget import (
+    BudgetExceededError,
+    InvalidLimitError,
+    PriceUnknownError,
+    seconds_until_next_month,
+)
 from app.services.request_log import RequestInfo, RequestRecord
-from app.services.router import ModelNotFoundError
-
-log = structlog.stdlib.get_logger("app.provider")
+from app.services.router import CircuitOpenError, ModelNotFoundError
 
 _STATUS: dict[ErrorKind, int] = {
     "rate_limited": 429,
@@ -24,38 +30,97 @@ _STATUS: dict[ErrorKind, int] = {
     "rejected": 502,
 }
 
+# OpenAI's SDKs retry 429 and 5xx twice by default, and obey this header. We have already retried,
+# so without it one request could turn into three times as many provider calls.
+_DO_NOT_RETRY = {"x-should-retry": "false"}
 
-def from_provider_error(exc: ProviderError) -> ApiError:
-    # A provider's "bad request" text can quote the prompt, which must not be logged.
-    detail = "(sent to the client)" if exc.kind == "bad_request" else exc.detail
-    log.warning("provider_error", provider=exc.provider, kind=exc.kind, detail=detail)
-    error_type = {
-        "rate_limited": "rate_limit_error",
-        "bad_request": "invalid_request_error",
-    }.get(exc.kind, "provider_error")
-    return ApiError(
-        _STATUS[exc.kind],
-        exc.message,
-        error_type,
-        code=f"provider_{exc.kind}",
-        headers={"Retry-After": exc.retry_after} if exc.retry_after else None,
-    )
+
+def to_api_error(exc: BaseException) -> ApiError | None:
+    """The response for an expected problem. None for anything unexpected."""
+    match exc:
+        case ApiError():
+            return exc
+        case ProviderError():
+            error_type = {
+                "rate_limited": "rate_limit_error",
+                "bad_request": "invalid_request_error",
+            }.get(exc.kind, "provider_error")
+            retry_after = {"Retry-After": exc.retry_after} if exc.retry_after else {}
+            return ApiError(
+                _STATUS[exc.kind],
+                exc.message,
+                error_type,
+                code=f"provider_{exc.kind}",
+                headers={**retry_after, **_DO_NOT_RETRY},
+            )
+        case ModelNotFoundError():
+            return ApiError(
+                404,
+                f"Model {exc.model[:100]!r} does not exist. See GET /v1/models.",
+                "invalid_request_error",
+                code="model_not_found",
+                param="model",
+            )
+        case CircuitOpenError():
+            # Nothing was called, so the SDK may retry. It waits as long as we ask.
+            return ApiError(
+                503,
+                f"{exc.model} keeps failing, so it is not being called for a moment.",
+                "provider_error",
+                code="circuit_open",
+                headers={"Retry-After": str(max(1, math.ceil(exc.retry_after)))},
+            )
+        case BudgetExceededError():
+            return ApiError(
+                429,
+                f"This request could cost up to ${exc.needed:.6f} more, which does not fit in what"
+                f" is left of the project's monthly budget of ${exc.budget:.2f}. Lower max_tokens,"
+                " or wait until next month.",
+                "rate_limit_error",
+                code="budget_exceeded",
+                headers={
+                    "Retry-After": str(seconds_until_next_month(datetime.now(UTC))),
+                    **_DO_NOT_RETRY,
+                },
+            )
+        case PriceUnknownError():
+            return ApiError(
+                400,
+                f"{exc.model} has no known price, so it cannot be used by a project with a budget.",
+                "invalid_request_error",
+                code="price_unknown",
+                param="model",
+            )
+        case InvalidLimitError():
+            return ApiError(
+                400,
+                f"Invalid request: {exc.param} must be a whole number above 0.",
+                "invalid_request_error",
+                code="invalid_request",
+                param=exc.param,
+            )
+        case DatabaseUnavailableError():
+            return ApiError(
+                503,
+                "The gateway cannot check API keys and budgets right now. Try again shortly.",
+                "server_error",
+                code="database_unavailable",
+                headers={"Retry-After": "5"},
+            )
+    return None
 
 
 def record_failure(
     record: RequestRecord, exc: BaseException, *, already_sent: int | None = None
 ) -> None:
     """Log how a request failed. `already_sent` is the status, if a stream had started."""
-    match exc:
-        case ProviderError():
-            status = already_sent or _STATUS[exc.kind]
-            record.finish("error", status, f"provider_{exc.kind}", refused=exc.refused)
-        case ModelNotFoundError():
-            record.finish("error", 404, "model_not_found")
-        case ClientDisconnectedError() | asyncio.CancelledError():
-            record.finish("cancelled", already_sent or 499)
-        case _:
-            record.finish("error", already_sent or 500, "internal_error")
+    if isinstance(exc, ClientDisconnectedError | asyncio.CancelledError):
+        record.finish("cancelled", already_sent or 499)
+        return
+    error = to_api_error(exc)
+    status, code = (error.status, error.code) if error else (500, "internal_error")
+    refused = isinstance(exc, ProviderError) and exc.refused
+    record.finish("error", already_sent or status, code, refused=refused)
 
 
 def request_info(request: Request) -> RequestInfo:
@@ -63,22 +128,10 @@ def request_info(request: Request) -> RequestInfo:
     return RequestInfo(state.request_id, state.started_at, state.started)
 
 
-async def _api_error(_: Request, exc: Exception) -> Response:
-    assert isinstance(exc, ApiError)  # noqa: S101
-    return exc.response()
-
-
-async def _provider_error(_: Request, exc: Exception) -> Response:
-    assert isinstance(exc, ProviderError)  # noqa: S101
-    return from_provider_error(exc).response()
-
-
-async def _model_not_found(_: Request, exc: Exception) -> Response:
-    assert isinstance(exc, ModelNotFoundError)  # noqa: S101
-    message = f"Model {exc.model[:100]!r} does not exist. See GET /v1/models."
-    return ApiError(
-        404, message, "invalid_request_error", code="model_not_found", param="model"
-    ).response()
+async def _expected_error(_: Request, exc: Exception) -> Response:
+    error = to_api_error(exc)
+    assert error is not None  # noqa: S101
+    return error.response()
 
 
 async def _invalid_request(request: Request, exc: Exception) -> Response:
@@ -115,9 +168,17 @@ async def _client_disconnected(_: Request, __: Exception) -> Response:
 
 
 def add_error_handlers(app: FastAPI) -> None:
-    app.add_exception_handler(ApiError, _api_error)
-    app.add_exception_handler(ProviderError, _provider_error)
-    app.add_exception_handler(ModelNotFoundError, _model_not_found)
+    for expected in (
+        ApiError,
+        ProviderError,
+        ModelNotFoundError,
+        CircuitOpenError,
+        BudgetExceededError,
+        PriceUnknownError,
+        InvalidLimitError,
+        DatabaseUnavailableError,
+    ):
+        app.add_exception_handler(expected, _expected_error)
     app.add_exception_handler(RequestValidationError, _invalid_request)
     app.add_exception_handler(HTTPException, _http_error)
     app.add_exception_handler(ClientDisconnectedError, _client_disconnected)

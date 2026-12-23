@@ -59,6 +59,8 @@ class FakeProvider:
 
     requests: list[dict[str, Any]] = field(default_factory=list)
     authorization: list[str] = field(default_factory=list)
+    # What a model should do next, instead of what its name says: {"ok": ["500", "ok"]}.
+    plan: dict[str, list[str]] = field(default_factory=dict)
     received: asyncio.Event = field(default_factory=asyncio.Event)
     stream_closed: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -80,6 +82,8 @@ class FakeProvider:
         "not-json",
         "empty",
         "429",
+        "429-bare",
+        "429-soon",
         "500",
         "503-html",
         "400",
@@ -87,6 +91,11 @@ class FakeProvider:
         "401",
         "404",
     )
+
+    async def wait_for_requests(self, requests: int) -> None:
+        """Wait until this many requests have arrived."""
+        while len(self.requests) < requests:
+            await asyncio.sleep(0.01)
 
     @property
     def app(self) -> Starlette:
@@ -98,6 +107,8 @@ class FakeProvider:
         self.authorization.append(request.headers["authorization"])
         self.received.set()
         model: str = body["model"]
+        if self.plan.get(model):
+            model = self.plan[model].pop(0)
         if model[:3].isdecimal():
             return self._error(model, request.headers["authorization"])
         if model == "silent":
@@ -133,6 +144,11 @@ class FakeProvider:
             case "429":
                 error = {"message": "Rate limit reached in organization org_123"}
                 return JSONResponse({"error": error}, 429, headers={"Retry-After": "7"})
+            case "429-bare":
+                return JSONResponse({"error": {"message": "Slow down"}}, 429)
+            case "429-soon":
+                error = {"message": "Slow down"}
+                return JSONResponse({"error": error}, 429, headers={"Retry-After": "0.2"})
             case "503-html":
                 return Response("<html>down</html>", 503)
             case "400":

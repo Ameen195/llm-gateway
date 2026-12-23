@@ -22,6 +22,7 @@ class ApiError(Exception):
     ) -> None:
         super().__init__(message)
         self.status = status
+        self.code = code
         self.headers = headers
         self.body = {
             "error": {"message": message, "type": error_type, "param": param, "code": code}

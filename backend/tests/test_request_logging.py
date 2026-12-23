@@ -56,7 +56,12 @@ async def test_successful_request(gateway: Gateway, stream: bool) -> None:
     assert row.cached_tokens is None
     assert isinstance(row.cost_usd, Decimal)
     assert row.cost_usd == USUAL_COST
-    assert row.price_id is not None
+    [attempt] = await gateway.attempts()
+    assert (row.attempts, attempt.number, attempt.status) == (1, 1, "ok")
+    assert (attempt.provider, attempt.provider_model, attempt.waited_ms) == ("groq", "ok", 0)
+    assert (attempt.prompt_tokens, attempt.output_tokens) == (3, 2)
+    assert attempt.cost_usd == USUAL_COST
+    assert attempt.price_id is not None
     assert row.streamed is stream
     assert row.request_id == response.headers["X-Request-ID"]
     assert (row.first_token_ms is not None) is stream
@@ -78,7 +83,8 @@ async def test_free_mock_costs_zero_but_an_unknown_price_is_null(
     await send(gateway, ask("gemini/unpriced"))
     free, unknown = await gateway.logs()
     assert free.cost_usd == 0
-    assert (unknown.cost_usd, unknown.price_id) == (None, None)
+    assert unknown.cost_usd is None
+    assert [attempt.price_id is None for attempt in await gateway.attempts()] == [False, True]
     assert unknown.prompt_tokens == 3  # Still there, to work out the cost later.
     [warning] = [line for line in read_logs() if line["event"] == "price_missing"]
     assert warning["model"] == "unpriced"
@@ -100,7 +106,8 @@ async def test_a_later_price_does_not_change_an_old_request(gateway: Gateway) ->
     assert old == before
     assert old.cost_usd == USUAL_COST
     assert new.cost_usd == Decimal("0.0005")  # 3 x 100 + 2 x 100 = 500.
-    assert new.price_id != old.price_id
+    first, second = await gateway.attempts()
+    assert first.price_id != second.price_id
 
 
 @pytest.mark.parametrize("stream", [False, True])

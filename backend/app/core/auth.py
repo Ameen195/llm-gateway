@@ -6,9 +6,12 @@ nobody can guess 256 random bits, and a slow hash would delay every request.
 """
 
 import hashlib
+import math
 import re
 import secrets
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -16,8 +19,10 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core.database import database_errors
 from app.core.errors import ApiError
 from app.models import ApiKey, Project
+from app.services.rate_limit import RateLimiter
 
 _KEY_FORMAT = re.compile(r"gw_[A-Za-z0-9_-]{43}")
 _PREFIX_LENGTH = 11  # "gw_" and 8 more characters
@@ -26,8 +31,12 @@ _PREFIX_LENGTH = 11  # "gw_" and 8 more characters
 @dataclass(frozen=True)
 class AuthenticatedKey:
     id: int
+    prefix: str
     project_id: int
     store_text: bool
+    requests_per_minute: int
+    monthly_budget: Decimal | None
+    fallbacks: dict[str, list[str]]
 
 
 def _hash(key: str) -> str:
@@ -72,13 +81,52 @@ async def set_text_storage(engine: AsyncEngine, project_name: str, enabled: bool
         return result.first() is not None
 
 
+async def set_rate_limit(engine: AsyncEngine, prefix: str, per_minute: int) -> bool:
+    """False if there is no active key with this prefix."""
+    async with engine.begin() as connection:
+        result = await connection.execute(
+            update(ApiKey)
+            .where(ApiKey.prefix == prefix, ApiKey.revoked_at.is_(None))
+            .values(requests_per_minute=per_minute)
+            .returning(ApiKey.id)
+        )
+        return result.first() is not None
+
+
+async def set_fallbacks(
+    engine: AsyncEngine, project_name: str, changes: Mapping[str, Sequence[str]]
+) -> bool:
+    """Set what to try after each model. An empty list removes a model's fallbacks."""
+    async with engine.begin() as connection:
+        current = await connection.scalar(
+            select(Project.fallbacks).where(Project.name == project_name).with_for_update()
+        )
+        if current is None:
+            return False
+        merged = {**current, **{model: list(chain) for model, chain in changes.items()}}
+        await connection.execute(
+            update(Project)
+            .where(Project.name == project_name)
+            .values(fallbacks={model: chain for model, chain in merged.items() if chain})
+        )
+        return True
+
+
 async def find_key(engine: AsyncEngine, key: str) -> AuthenticatedKey | None:
     if not _KEY_FORMAT.fullmatch(key):
         return None  # Not one of ours: no need to ask the database.
     async with engine.connect() as connection:
         row = (
             await connection.execute(
-                select(ApiKey.id, ApiKey.project_id, Project.store_text)
+                select(
+                    ApiKey.id,
+                    ApiKey.prefix,
+                    ApiKey.project_id,
+                    Project.store_text,
+                    ApiKey.requests_per_minute,
+                    Project.monthly_budget_usd,
+                    Project.fallbacks,
+                )
                 .join(Project, Project.id == ApiKey.project_id)
                 .where(ApiKey.key_hash == _hash(key), ApiKey.revoked_at.is_(None))
             )
@@ -96,7 +144,8 @@ async def require_api_key(request: Request) -> AuthenticatedKey:
     scheme, _, key = request.headers.get("Authorization", "").partition(" ")
     found = None
     if scheme.lower() == "bearer":
-        found = await find_key(request.app.state.engine, key.strip())
+        async with database_errors():
+            found = await find_key(request.app.state.engine, key.strip())
     if found is None:
         # The same answer for missing, unknown and revoked keys, so it gives nothing away.
         raise ApiError(
@@ -111,3 +160,23 @@ async def require_api_key(request: Request) -> AuthenticatedKey:
 
 
 RequireApiKey = Annotated[AuthenticatedKey, Depends(require_api_key)]
+
+
+async def require_rate_limit(request: Request, key: RequireApiKey) -> AuthenticatedKey:
+    """Runs after the key check, so requests with an invalid key never use a Redis command."""
+    limiter: RateLimiter = request.app.state.rate_limiter
+    wait = await limiter.take(key.prefix, key.requests_per_minute)
+    if wait > 0:
+        # These get no row in request_logs. An app stuck in a loop could otherwise fill the
+        # database with its own refusals. The normal log still has a line for each.
+        raise ApiError(
+            429,
+            f"Rate limit reached: this key allows {key.requests_per_minute} requests a minute.",
+            "rate_limit_error",
+            code="rate_limit_exceeded",
+            headers={"Retry-After": str(math.ceil(wait))},
+        )
+    return key
+
+
+LimitedApiKey = Annotated[AuthenticatedKey, Depends(require_rate_limit)]

@@ -90,14 +90,6 @@ async def test_errors_before_the_first_chunk_have_a_real_status(
         assert raised.value.response.headers["Retry-After"] == "1"
 
 
-async def test_the_sdk_retries_a_rate_limited_provider(gateway: Gateway) -> None:
-    """The error format is right only if the SDK recognises it as something to retry."""
-    async with gateway.sdk(max_retries=1) as client:
-        with pytest.raises(openai.RateLimitError) as raised:
-            await client.chat.completions.create(model="mock/rate-limit", messages=QUESTION)
-    assert raised.value.response.request.headers["x-stainless-retry-count"] == "1"
-
-
 async def test_invalid_request_names_the_field_and_does_not_echo_the_prompt(
     gateway: Gateway, read_logs: ReadLogs
 ) -> None:
