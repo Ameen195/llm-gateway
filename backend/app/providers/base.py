@@ -45,7 +45,8 @@ class ChatRequest(BaseModel):
 class ProviderError(Exception):
     """A provider failure, reduced to what the gateway needs to react to it.
 
-    `message` is safe to show the calling app. `detail` is for our logs only.
+    `message` is safe to show the calling app. `detail` is for our logs only. `refused` means
+    the provider answered with an error or was never reached, so it did nothing to bill for.
     """
 
     def __init__(
@@ -56,6 +57,7 @@ class ProviderError(Exception):
         *,
         detail: str = "",
         retry_after: str | None = None,
+        refused: bool = False,
     ) -> None:
         super().__init__(message)
         self.kind = kind
@@ -63,6 +65,7 @@ class ProviderError(Exception):
         self.message = message
         self.detail = detail
         self.retry_after = retry_after
+        self.refused = refused
 
 
 class Provider(Protocol):

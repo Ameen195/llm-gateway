@@ -37,7 +37,10 @@ class OpenAICompatibleProvider:
         self._api_key = api_key
         self._client = httpx.AsyncClient(
             base_url=config.base_url,
-            headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
+            headers={
+                "Authorization": f"Bearer {api_key.get_secret_value()}",
+                "Content-Type": "application/json",
+            },
             # Only connecting is limited here. httpx has a single read timeout, but the first
             # chunk needs a longer limit than later ones, so the router times both.
             timeout=httpx.Timeout(
@@ -47,7 +50,9 @@ class OpenAICompatibleProvider:
 
     async def complete(self, request: ChatRequest, model: str) -> JsonObject:
         try:
-            response = await self._client.post("/chat/completions", json=_body(request, model))
+            response = await self._client.post(
+                "/chat/completions", content=self._encode(_body(request, model))
+            )
         except httpx.HTTPError as exc:
             raise self._transport_error(exc) from exc
         if not response.is_success:
@@ -66,7 +71,9 @@ class OpenAICompatibleProvider:
         try:
             # Leaving this block for any reason, cancellation included, closes the connection,
             # which is what tells the provider to stop generating.
-            async with self._client.stream("POST", "/chat/completions", json=body) as response:
+            async with self._client.stream(
+                "POST", "/chat/completions", content=self._encode(body)
+            ) as response:
                 if not response.is_success:
                     await response.aread()
                     raise self._status_error(response)
@@ -82,6 +89,17 @@ class OpenAICompatibleProvider:
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+    def _encode(self, body: JsonObject) -> bytes:
+        """Escape everything outside ASCII, so half an emoji (a lone surrogate) is passed on.
+
+        httpx's json= fails on that, and on NaN, with an error that would become a 500.
+        """
+        try:
+            return json.dumps(body, allow_nan=False).encode()
+        except ValueError as exc:
+            message = "The request contains NaN or Infinity, which JSON does not allow."
+            raise ProviderError("bad_request", self.name, message, refused=True) from exc
 
     def _parse(self, data: bytes) -> JsonObject:
         try:
@@ -120,18 +138,20 @@ class OpenAICompatibleProvider:
             messages[kind],
             detail=f"HTTP {response.status_code}: {upstream_message}",
             retry_after=response.headers.get("retry-after"),
+            refused=True,
         )
 
     def _transport_error(self, exc: httpx.HTTPError) -> ProviderError:
         detail = f"{type(exc).__name__}: {exc}"
         if isinstance(exc, httpx.TimeoutException):
+            # The only timeouts httpx applies here are for connecting, so nothing was sent.
             message = f"Could not connect to {self.name} in time."
-            return ProviderError("timeout", self.name, message, detail=detail)
-        return self._unavailable(detail)
+            return ProviderError("timeout", self.name, message, detail=detail, refused=True)
+        return self._unavailable(detail, refused=isinstance(exc, httpx.ConnectError))
 
-    def _unavailable(self, detail: str) -> ProviderError:
+    def _unavailable(self, detail: str, *, refused: bool = False) -> ProviderError:
         message = f"{self.name} is unavailable."
-        return ProviderError("unavailable", self.name, message, detail=detail)
+        return ProviderError("unavailable", self.name, message, detail=detail, refused=refused)
 
     def _redact(self, text: str) -> str:
         """Providers sometimes quote the key back in an error. Never pass that on."""

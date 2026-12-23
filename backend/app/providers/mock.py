@@ -74,13 +74,19 @@ class MockProvider:
     def _fail_if_asked(self, model: str) -> None:
         if model == "rate-limit":
             raise ProviderError(
-                "rate_limited", self.name, "mock is rate limiting requests.", retry_after="1"
+                "rate_limited",
+                self.name,
+                "mock is rate limiting requests.",
+                retry_after="1",
+                refused=True,
             )
         if model == "error":
-            raise self._unavailable()
+            raise self._unavailable(refused=True)
 
-    def _unavailable(self) -> ProviderError:
-        return ProviderError("unavailable", self.name, "mock is unavailable.", detail="simulated")
+    def _unavailable(self, *, refused: bool = False) -> ProviderError:
+        return ProviderError(
+            "unavailable", self.name, "mock is unavailable.", detail="simulated", refused=refused
+        )
 
 
 def _last_message(request: ChatRequest) -> str:
