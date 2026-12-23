@@ -27,6 +27,7 @@ _PREFIX_LENGTH = 11  # "gw_" and 8 more characters
 class AuthenticatedKey:
     id: int
     project_id: int
+    store_text: bool
 
 
 def _hash(key: str) -> str:
@@ -59,18 +60,30 @@ async def revoke_key(engine: AsyncEngine, prefix: str) -> bool:
         return result.first() is not None
 
 
+async def set_text_storage(engine: AsyncEngine, project_name: str, enabled: bool) -> bool:
+    """Choose whether a project's prompts and replies are saved. False if it does not exist."""
+    async with engine.begin() as connection:
+        result = await connection.execute(
+            update(Project)
+            .where(Project.name == project_name)
+            .values(store_text=enabled)
+            .returning(Project.id)
+        )
+        return result.first() is not None
+
+
 async def find_key(engine: AsyncEngine, key: str) -> AuthenticatedKey | None:
     if not _KEY_FORMAT.fullmatch(key):
         return None  # Not one of ours: no need to ask the database.
     async with engine.connect() as connection:
         row = (
             await connection.execute(
-                select(ApiKey.id, ApiKey.project_id).where(
-                    ApiKey.key_hash == _hash(key), ApiKey.revoked_at.is_(None)
-                )
+                select(ApiKey.id, ApiKey.project_id, Project.store_text)
+                .join(Project, Project.id == ApiKey.project_id)
+                .where(ApiKey.key_hash == _hash(key), ApiKey.revoked_at.is_(None))
             )
         ).first()
-    return AuthenticatedKey(id=row.id, project_id=row.project_id) if row else None
+    return AuthenticatedKey(*row) if row else None
 
 
 async def require_api_key(request: Request) -> AuthenticatedKey:
@@ -93,6 +106,7 @@ async def require_api_key(request: Request) -> AuthenticatedKey:
             code="invalid_api_key",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    request.state.api_key = found  # For error handlers, which cannot use dependencies.
     return found
 
 
