@@ -133,7 +133,7 @@ def test_response_format_and_old_style_functions_count() -> None:
     # The schema is 83 bytes as JSON: 91 in all.
     assert len(json.dumps(schema)) == 83
     assert prompt_tokens(question, response_format=schema) == 23
-    assert prompt_tokens(question, functions=[{"name": "abcdefgh"}]) == 7  # 8 + 20 = 28
+    assert prompt_tokens(question, functions=[{"name": "abcdefgh"}]) == 8  # 8 + 22 = 30
     assert prompt_tokens(question, response_format=None) == 2
 
 
