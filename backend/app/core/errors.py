@@ -5,6 +5,10 @@ from collections.abc import Mapping
 from starlette.responses import JSONResponse
 
 
+class ClientDisconnectedError(Exception):
+    """The client left before a response had started."""
+
+
 class ApiError(Exception):
     def __init__(
         self,

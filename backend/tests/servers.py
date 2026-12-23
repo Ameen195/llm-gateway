@@ -49,6 +49,8 @@ def chunk(content: str | None = None, **extra: Any) -> dict[str, Any]:
 
 
 USAGE = {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+HELIUM_USAGE = {"completion_tokens": 35, "prompt_tokens": 82, "total_tokens": 319}
+_USAGE_BY_MODEL = {"thinks-out-of-sight": HELIUM_USAGE, "no-usage": None}
 
 
 @dataclass
@@ -64,6 +66,9 @@ class FakeProvider:
         "ok",
         "usage-on-last-chunk",
         "usage-on-every-chunk",
+        "thinks-out-of-sight",
+        "no-usage",
+        "unpriced",
         "unusual-characters",
         "slow-start",
         "silent",
@@ -113,7 +118,7 @@ class FakeProvider:
                 "created": 1,
                 "model": "upstream-name",
                 "choices": [] if model == "empty" else choices,
-                "usage": USAGE,
+                "usage": _USAGE_BY_MODEL.get(model, USAGE),
                 "x_groq": {"id": "req_1"},
             }
         )
@@ -147,6 +152,19 @@ class FakeProvider:
 
     async def _events(self, model: str) -> AsyncGenerator[dict[str, Any] | str]:
         every = {"usage": USAGE} if model == "usage-on-every-chunk" else {}
+        if model == "thinks-out-of-sight":
+            # What gemini-helium really sent: running counts, with 202 thinking tokens that are
+            # only in the total. Then it stalls, so a client can leave.
+            yield chunk(
+                "18", usage={"completion_tokens": 30, "prompt_tokens": 82, "total_tokens": 314}
+            )
+            yield chunk(" sheep", usage=HELIUM_USAGE)
+            await asyncio.sleep(10)
+        if model == "no-usage":
+            yield chunk("Hello there")
+            yield chunk(None)
+            yield "[DONE]"
+            return
         if model == "empty":
             yield "[DONE]"
             return

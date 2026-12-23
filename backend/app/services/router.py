@@ -10,6 +10,7 @@ from app.providers.base import ChatRequest, JsonObject, Provider, ProviderError
 from app.providers.catalog import Catalog
 from app.providers.mock import MockProvider
 from app.providers.openai_compatible import OpenAICompatibleProvider
+from app.services.request_log import RequestRecord
 
 
 class ModelNotFoundError(Exception):
@@ -40,17 +41,21 @@ class ProviderRouter:
             for model in provider.models
         ]
 
-    async def complete(self, request: ChatRequest) -> JsonObject:
+    async def complete(self, request: ChatRequest, record: RequestRecord) -> JsonObject:
         provider, model = self._resolve(request.model)
+        record.called(provider.name, model)
         limit = self._timeouts.response
         try:
             async with asyncio.timeout(limit):
                 reply = await provider.complete(request, model)
         except TimeoutError as exc:
             raise _timed_out(provider, f"no complete reply within {limit}s") from exc
+        record.received(reply)
         return {**reply, "model": request.model}
 
-    async def stream(self, request: ChatRequest) -> AsyncGenerator[JsonObject]:
+    async def stream(
+        self, request: ChatRequest, record: RequestRecord
+    ) -> AsyncGenerator[JsonObject]:
         """Yield the provider's chunks in OpenAI's format.
 
         Providers place token usage differently: on the last content chunk, on every chunk, or
@@ -58,6 +63,7 @@ class ProviderRouter:
         OpenAI does, and only if the app asked for it.
         """
         provider, model = self._resolve(request.model)
+        record.called(provider.name, model)
         limit, waiting_for = self._timeouts.first_chunk, "first chunk"
         usage: JsonObject | None = None
         last: JsonObject | None = None
@@ -75,6 +81,7 @@ class ProviderRouter:
                     raise _timed_out(provider, f"no {waiting_for} within {limit}s") from exc
                 limit, waiting_for = self._timeouts.chunk_gap, "next chunk"
 
+                record.received(chunk)
                 usage = chunk.pop("usage", None) or usage
                 if not chunk.get("choices"):
                     continue

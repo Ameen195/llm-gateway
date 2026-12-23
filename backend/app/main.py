@@ -11,6 +11,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import BodyLimitMiddleware, RequestContextMiddleware
 from app.core.redis import create_redis
 from app.providers.catalog import Catalog, load_catalog
+from app.services.log_writer import LogWriter
 from app.services.router import build_router
 
 
@@ -31,9 +32,13 @@ def create_app(settings: Settings | None = None, catalog: Catalog | None = None)
         app.state.engine = create_engine(settings)
         app.state.redis = create_redis(settings)
         app.state.providers = build_router(settings, catalog)
+        app.state.log_writer = LogWriter(app.state.engine)
+        app.state.log_writer.start()
         try:
             yield
         finally:
+            # First, while the database pool is still open.
+            await app.state.log_writer.stop()
             await app.state.providers.aclose()
             await app.state.redis.aclose()
             await app.state.engine.dispose()

@@ -9,6 +9,7 @@ client disconnected. Wrapping `send` adds nothing between the endpoint and the c
 import re
 import time
 import uuid
+from datetime import UTC, datetime
 
 import structlog
 from starlette.datastructures import Headers, MutableHeaders
@@ -52,6 +53,10 @@ class RequestContextMiddleware:
 
         with structlog.contextvars.bound_contextvars(request_id=request_id):
             started = time.perf_counter()
+            # Starlette exposes this dictionary as request.state.
+            scope.setdefault("state", {}).update(
+                request_id=request_id, started_at=datetime.now(UTC), started=started
+            )
             try:
                 await self.app(scope, receive, send_with_request_id)
             except Exception:

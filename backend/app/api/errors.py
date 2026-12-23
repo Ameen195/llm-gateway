@@ -1,14 +1,16 @@
 """Turns every exception a request can end with into an OpenAI-style error response."""
 
+import asyncio
+
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from starlette.responses import Response
 
-from app.api.streaming import ClientDisconnectedError
-from app.core.errors import ApiError
+from app.core.errors import ApiError, ClientDisconnectedError
 from app.providers.base import ErrorKind, ProviderError
+from app.services.request_log import RequestInfo, RequestRecord
 from app.services.router import ModelNotFoundError
 
 log = structlog.stdlib.get_logger("app.provider")
@@ -40,6 +42,27 @@ def from_provider_error(exc: ProviderError) -> ApiError:
     )
 
 
+def record_failure(
+    record: RequestRecord, exc: BaseException, *, already_sent: int | None = None
+) -> None:
+    """Log how a request failed. `already_sent` is the status, if a stream had started."""
+    match exc:
+        case ProviderError():
+            status = already_sent or _STATUS[exc.kind]
+            record.finish("error", status, f"provider_{exc.kind}", refused=exc.refused)
+        case ModelNotFoundError():
+            record.finish("error", 404, "model_not_found")
+        case ClientDisconnectedError() | asyncio.CancelledError():
+            record.finish("cancelled", already_sent or 499)
+        case _:
+            record.finish("error", already_sent or 500, "internal_error")
+
+
+def request_info(request: Request) -> RequestInfo:
+    state = request.state
+    return RequestInfo(state.request_id, state.started_at, state.started)
+
+
 async def _api_error(_: Request, exc: Exception) -> Response:
     assert isinstance(exc, ApiError)  # noqa: S101
     return exc.response()
@@ -58,8 +81,19 @@ async def _model_not_found(_: Request, exc: Exception) -> Response:
     ).response()
 
 
-async def _invalid_request(_: Request, exc: Exception) -> Response:
+async def _invalid_request(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, RequestValidationError)  # noqa: S101
+    # Only with a valid key. Anyone can send nonsense, and must not be able to fill the table.
+    key = getattr(request.state, "api_key", None)
+    if key is not None:
+        body = exc.body if isinstance(exc.body, dict) else {}
+        RequestRecord(
+            request.app.state.log_writer,
+            key,
+            request_info(request),
+            str(body.get("model", "")),
+            streamed=body.get("stream") is True,
+        ).finish("error", 400, "invalid_request")
     first = exc.errors()[0]
     # Drop the leading "body". Never include the input itself: it is the user's prompt.
     param = ".".join(str(part) for part in first["loc"][1:]) or None

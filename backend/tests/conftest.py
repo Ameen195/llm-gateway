@@ -12,6 +12,8 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -23,13 +25,14 @@ from alembic.config import Config
 from fastapi import FastAPI
 from openai import AsyncOpenAI
 from pydantic import SecretStr
-from sqlalchemy import make_url, text
+from sqlalchemy import Row, make_url, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.auth import create_key
 from app.core.config import Settings
 from app.main import create_app
 from app.providers.catalog import Catalog, ProviderConfig
+from app.services.pricing import PriceEntry, load_price_file, sync_prices
 from tests.servers import FakeProvider, serve
 
 POSTGRES_URL = os.environ.get(
@@ -121,9 +124,35 @@ def empty_database() -> Iterator[str]:
         yield url
 
 
-@pytest.fixture(scope="session")
-def migrated_database() -> Iterator[str]:
-    """One database with every table, shared by the run. Tests create their own projects."""
+TEST_PRICES = [
+    PriceEntry.model_validate(
+        {
+            "provider": provider,
+            "model": model,
+            "from": date(2020, 1, 1),
+            "input": Decimal("1.00"),
+            "cached_input": Decimal("0.10"),
+            "output": Decimal("4.00"),
+            "source": "test",
+            "checked": date(2020, 1, 1),
+        }
+    )
+    for provider in ("gemini", "groq")
+    for model in FakeProvider.models
+    if model != "unpriced"
+]
+
+
+async def _add_prices(url: str) -> None:
+    engine = create_async_engine(url)
+    try:
+        await sync_prices(engine, [*load_price_file(), *TEST_PRICES])
+    finally:
+        await engine.dispose()
+
+
+@contextmanager
+def migrated_temporary_database() -> Iterator[str]:
     root = logging.getLogger()
     handlers, level = root.handlers[:], root.level
     with temporary_database() as url, pytest.MonkeyPatch.context() as environment:
@@ -131,7 +160,39 @@ def migrated_database() -> Iterator[str]:
         environment.setenv("REDIS_URL", REDIS_URL)
         command.upgrade(Config(ALEMBIC_INI), "head")
         root.handlers, root.level = handlers, level  # Alembic's setup replaced them.
+        asyncio.run(_add_prices(url))
         yield url
+
+
+@pytest.fixture(scope="session")
+def migrated_database() -> Iterator[str]:
+    """One database with every table, shared by the run. Tests create their own projects."""
+    with migrated_temporary_database() as url:
+        yield url
+
+
+@pytest.fixture
+def private_database() -> Iterator[str]:
+    """For tests that look at whole tables, where other tests' rows would get in the way."""
+    with migrated_temporary_database() as url:
+        yield url
+
+
+@pytest.fixture
+async def silent_port() -> AsyncIterator[int]:
+    """A server that accepts connections and never replies, as when a service hangs."""
+
+    async def ignore(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            await reader.read()
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(ignore, "127.0.0.1", 0)
+    yield server.sockets[0].getsockname()[1]
+    server.close()
+    server.close_clients()
+    await server.wait_closed()
 
 
 # Obviously fake, and searched for in logs and responses to prove that keys never leak.
@@ -151,6 +212,17 @@ class Gateway:
         return AsyncOpenAI(
             **{"base_url": f"{self.url}/v1", "api_key": self.key, "max_retries": 0, **options}
         )
+
+    async def logs(self) -> list[Row[Any]]:
+        """This project's request logs, oldest first, once the writer has caught up."""
+        async with asyncio.timeout(5):
+            await self.app.state.log_writer.settled()
+        query = text(
+            "SELECT request_logs.* FROM request_logs JOIN api_keys ON api_keys.id = api_key_id"
+            " WHERE prefix = :prefix ORDER BY request_logs.id"
+        )
+        async with self.app.state.engine.connect() as connection:
+            return list(await connection.execute(query, {"prefix": self.key[:11]}))
 
     def http(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
