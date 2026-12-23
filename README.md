@@ -105,7 +105,8 @@ Rows wait in memory and are written in the background, so logging never slows do
 | Normal shutdown or deploy | Open streams get 5 seconds to finish, then waiting rows get 3 seconds to be saved |
 | Hard crash or power cut | Rows still in memory are lost, and nothing can count them |
 
-The last one is a deliberate trade-off. Rows normally wait for a few milliseconds, so a crash loses very
+The last one is a deliberate trade-off. Rows normally wait for milliseconds, or longer if Neon has to
+wake up first, so a crash loses very
 few. Preventing it would mean writing to Postgres before every reply, which would slow down each
 request and make replies depend on the log database. These logs are for monitoring and estimates, not
 for billing anyone. If they were, that choice would have to change.
