@@ -2,8 +2,8 @@
 
 An OpenAI-compatible proxy between an app and its LLM providers, adding cost tracking, caching,
 fallback, limits and evaluations. **In progress:** the OpenAI-compatible API works with Gemini, Groq
-and a mock provider, and every request is logged with its tokens and cost. Fallback, limits and
-caching come next.
+and a mock provider. Requests are logged with their cost, retried, sent to a fallback model if needed,
+and kept within rate limits and budgets. Caching comes next.
 
 ## Run it
 
@@ -49,6 +49,7 @@ To stop a key from working, pass its first 11 characters to `revoke-key`.
   a key is switched off. The model list is in one file, `backend/app/providers/catalog.toml`.
 - **Mock:** needs no key or network. `mock/echo` repeats the last message, `mock/slow` pauses before
   each word, and `mock/rate-limit`, `mock/error` and `mock/stream-error` fail in those ways.
+  `mock/fake-price` echoes too, at a made-up price, to demonstrate budgets.
 
 Thinking models spend output tokens before they write anything, so a low `max_tokens` can return an
 empty reply.
@@ -63,22 +64,58 @@ Errors use OpenAI's format, so its SDKs raise their usual exceptions.
 | 401 | The gateway key is missing, wrong or revoked |
 | 404 | Unknown model |
 | 413 | The request is larger than 1 MB |
-| 429 | The provider is rate limiting; `Retry-After` is passed on if it sent one |
+| 429 | The key's rate limit, the project's budget, or the provider's own limit was reached |
 | 502 | The provider is down, or rejected the gateway's own key |
+| 503 | The model keeps failing and is being left alone, or Postgres is down |
 | 504 | The provider took too long |
 
 If a provider fails after a stream has started, the stream ends with an `error` event and no `[DONE]`.
 
-There are separate time limits for connecting (5s), the first chunk (60s), gaps between chunks (20s)
-and a whole reply without streaming (120s). They are settings in `backend/app/core/config.py`.
+## Reliability
+
+- **Retries:** rate limits, server errors and lost connections are retried once on the same model, after
+  about half a second. Timeouts are not: they go straight to the fallback.
+- **Fallback:** off until a project chooses it, because prompts are then sent to another provider.
+  `model` in the reply, and the `X-Gateway-Model` header, name the model that really answered.
+  Once the first chunk is sent, the gateway never switches models.
+- **Time limits:** 5s to connect, 60s for the first chunk, 20s between chunks, and 120s for all attempts
+  together. A reply without streaming gets the full 120s, or 60s while there is a fallback left to try.
+- **OpenAI SDK:** it retries failed requests twice by itself. The gateway has already retried, so it
+  sends `x-should-retry: false`, and one request never causes more than 4 provider calls.
+- **Circuit breaker:** after 5 failures in 30 seconds a model is left alone for 30 seconds. Then one
+  request is let through to see if it works again.
+
+## Limits
+
+These commands run with `docker compose exec api python -m app.cli`:
+
+| Command | Effect |
+|---|---|
+| `set-rate-limit gw_AbCd1234 120` | Requests a minute for a key. The default is 60, with bursts of 10 |
+| `set-budget --project demo 5.00` | US dollars per calendar month (UTC). `none` removes it |
+| `set-fallback --project demo MODEL FALLBACK...` | Models to try, in order, when one fails |
+| `show-budget --project demo` | This month's spent and reserved amounts |
+| `reservations --project demo` | Money still set aside by requests that crashed, and how to release it |
+
+**Budgets** are kept in Postgres. Before each call the gateway reserves the most it could cost, and the
+real cost replaces that when the request ends, so requests that arrive together cannot overspend. If a
+project has a budget and the app sets no output limit, the gateway sends `max_tokens: 8192`. After a
+crash a reservation stays counted, so a total can be too high but not too low.
+
+**Rate limits** are kept in Redis. An allowed request uses 3 commands and a refused one 2, so Upstash's
+free 500,000 a month cover about 166,000 requests. If Redis is down, limits are kept in memory.
+
+Costs assume the providers' standard service tier. Gemini charges more for `service_tier: "priority"`.
 
 ## Logging and cost
 
 Every chat request made with a valid key adds a row to `request_logs`: model, status, tokens, cost and
-latency. Requests with a missing or invalid key do not, so strangers cannot fill the database.
+latency. `request_attempts` has one row for each provider call within it. Requests refused for a missing
+or invalid key, or by the rate limit, add no rows, so nobody can fill the database that way.
 
-- **Cost** is what the call costs at the provider's paid rate, even if a free tier covered it. An
-  unknown price is stored as null, not zero.
+- **Cost** is what the calls cost at the provider's paid rate, even if a free tier covered them. It
+  includes failed attempts that may be billed, such as timeouts. An unknown price is stored as null,
+  not zero.
 - **Thinking tokens** are included. Gemini reports them only in `total_tokens`, so output is counted as
   total minus prompt.
 - **Cancelled and broken streams** have no final token count. Theirs is estimated from the text, or
@@ -132,7 +169,7 @@ uv sync
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
-uv run pytest
+uv run pytest -n 4
 ```
 
 Tests use the real Postgres and Redis, in a database they create and drop themselves. They never call
