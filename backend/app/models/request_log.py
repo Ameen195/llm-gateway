@@ -2,7 +2,16 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, Uuid
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -27,16 +36,19 @@ class RequestLog(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
     requested_model: Mapped[str] = mapped_column(String(200))
-    # Null when no provider was called, for example for an unknown model.
+    # The model that answered or, if none did, the last one tried. Null if none was called.
     provider: Mapped[str | None] = mapped_column(String(50))
     provider_model: Mapped[str | None] = mapped_column(String(200))
     streamed: Mapped[bool]
+    # Provider calls made, retries and fallbacks included. Details are in request_attempts.
+    attempts: Mapped[int]
 
     status: Mapped[str] = mapped_column(String(10))
     http_status: Mapped[int]
     # A code such as provider_timeout. Never the provider's text, which can quote the prompt.
     error_code: Mapped[str | None] = mapped_column(String(50))
 
+    # Tokens and cost are sums over all attempts.
     prompt_tokens: Mapped[int]
     # Part of prompt_tokens. Null when the provider did not say.
     cached_tokens: Mapped[int | None]
@@ -44,13 +56,40 @@ class RequestLog(Base):
     output_tokens: Mapped[int]
     tokens_estimated: Mapped[bool]
 
-    # What the call costs at the provider's paid rate, even if a free tier covered it.
-    # Null means the price is unknown, which is not the same as free.
+    # What the calls cost at the provider's paid rate, even if a free tier covered them.
+    # Null means a price is unknown, which is not the same as free.
     cost_usd: Mapped[Decimal | None] = mapped_column(COST)
-    price_id: Mapped[int | None] = mapped_column(ForeignKey("model_prices.id"))
 
     latency_ms: Mapped[int]
     first_token_ms: Mapped[int | None]
+
+
+class RequestAttempt(Base):
+    """One provider call within a request, the first included, or a model that was skipped."""
+
+    __tablename__ = "request_attempts"
+    __table_args__ = (
+        CheckConstraint("status IN ('ok', 'error', 'cancelled', 'skipped')", name="status"),
+        UniqueConstraint("request_log_id", "number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    request_log_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("request_logs.id", ondelete="CASCADE")
+    )
+    number: Mapped[int]
+    provider: Mapped[str] = mapped_column(String(50))
+    provider_model: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(10))
+    error_code: Mapped[str | None] = mapped_column(String(50))
+    waited_ms: Mapped[int]  # before this call, so as not to hit a struggling provider at once
+    latency_ms: Mapped[int]
+    prompt_tokens: Mapped[int]
+    cached_tokens: Mapped[int | None]
+    output_tokens: Mapped[int]
+    tokens_estimated: Mapped[bool]
+    cost_usd: Mapped[Decimal | None] = mapped_column(COST)
+    price_id: Mapped[int | None] = mapped_column(ForeignKey("model_prices.id"))
 
 
 class RequestText(Base):

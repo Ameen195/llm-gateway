@@ -16,5 +16,6 @@ class ApiKey(Base):
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
     # The first characters of the key, so people can tell keys apart.
     prefix: Mapped[str] = mapped_column(String(16), unique=True)
+    requests_per_minute: Mapped[int] = mapped_column(server_default="60")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
