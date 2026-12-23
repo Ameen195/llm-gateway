@@ -31,6 +31,11 @@ output = 7.50
 source = "https://ai.google.dev/gemini-api/docs/pricing#gemini-helium"
 checked = 2026-12-23
 
+# Groq's page appears to show prices rounded to the cent, so its costs here can be slightly off.
+# Its caching docs promise 50% off cached input, but the page shows 0.09 for an input price of
+# 0.17 and 0.17 for 0.33. Exactly half would be 0.085 and 0.165.
+# https://console.groq.com/docs/prompt-caching
+
 [[price]]
 provider = "groq"
 model = "openai/gpt-oss-20b"
