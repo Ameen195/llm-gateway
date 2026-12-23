@@ -47,7 +47,7 @@ services:
   migrate:
     build: ./backend
     environment: *backend-environment
-    command: ["alembic", "upgrade", "head"]
+    command: ["sh", "-c", "alembic upgrade head && python -m app.cli sync-prices"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,6 +59,8 @@ services:
       # No value means "take it from .env if it is there". Only this container gets them.
       GEMINI_API_KEY:
       GROQ_API_KEY:
+    # Streams get 5 seconds to finish and request logs 3 more, so 10 would be too tight.
+    stop_grace_period: 15s
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
