@@ -125,63 +125,44 @@ default, and at most after 7 days.
   may differ. The key is a hash made with a secret of the project, so Redis never holds the prompt.
 - **Never kept:** errors, replies that were cut short, answers from a fallback model, and anything over
   64 KB.
-- **`X-Cache`** says `HIT`, `SEMANTIC` or `MISS`. A hit costs nothing, works even if the budget is used
+- **`X-Cache`** says `HIT` or `MISS`. A hit costs nothing, works even if the budget is used
   up, and logs the money it saved. It still counts towards the rate limit.
 - **Identical requests at the same time** share one provider call. If the first client leaves, the call
   goes on for the others. A client that reads very slowly is cut off rather than hold up the rest.
 
-### Semantic cache
+### The semantic cache I removed
 
-`set-cache --project demo on --semantic` also reuses the reply to a question that means the same. This
-is a separate choice for two reasons: every question is sent to Google to be embedded, and Google may use
-text from its free tier to improve its products. And a wrong match gives a wrong answer.
+**What I built:** a second, opt-in cache that also reused the reply to a reworded question. The wording had
+to match under strict rules, and then embeddings from `gemini-embedding-2` had to agree. Embeddings alone
+are not safe: to them, entering a flat "with notice" and "without notice" is almost the same question.
 
-Similar embeddings are not enough for a match: to them "Can I evict my landlord?" and "Can my landlord
-evict me?" look almost the same. So every word must be the same too, in the same order. The only exceptions
-are a short list of differences that cannot change the question, such as "what's" and "what is", "two" and
-"2", "how can I" and "how do I", or "Norway's capital" and "the capital of Norway". The list, with its
-tests, is in `backend/app/services/question.py`. This misses many reworded questions on purpose: a miss
-costs a normal model call, but a wrong match gives someone a wrong answer.
+**How I measured it:** Claude, the AI assistant that also wrote the rules, wrote 200 pairs of questions.
+Half of them chose the similarity threshold, 0.988, and the other half was the test. The rules, the method
+and how the result would decide were
+[committed before measuring](backend/evals/semantic/DECISION.md).
 
-The model, system prompt, earlier messages and options must be identical as well. Questions that depend on
-the time, such as those with "today" or "latest", are never matched. The question itself is not stored.
+I labelled the pairs `same` or `different` without seeing Claude's labels. Then I reviewed the 20 that
+differed and corrected all 20 of mine. One of them, pair 129, had a blank question when I first labelled
+it. My final labels are therefore the same as Claude's, and only the other 180 are independent agreement.
 
-The gateway still uses a provisional similarity threshold of 0.95, and the results below are not applied yet.
-
-#### How it is measured
-
-The rules, the way of measuring and the decision that follows from the result were all fixed before
-anything was measured: see `backend/evals/semantic/DECISION.md`.
-
-- **Pairs:** Claude, the AI assistant that also wrote the rules, wrote 200 pairs of questions and labelled
-  each one `same` or `different`.
-- **Labels:** I labelled the same pairs without seeing Claude's labels. We agreed on 180 of the 200. I
-  then reviewed the 20 differences and corrected all 20 of my labels. `corrections.csv` lists each one.
-- **One faulty pair:** pair 129 had a blank second question when I first labelled it. I labelled it again
-  with the question restored, and it is one of the 20.
-- **Limit:** after the corrections my labels are the same as Claude's on every pair. The 180 are
-  independent agreement, but the other 20 were decided knowing that Claude disagreed.
-
-#### Results
-
-Measured on 2026-12-25 with `gemini-embedding-2`. Half of the pairs chose the threshold, 0.988, which is the
-lowest with no wrong hits there. These are the results on the other half, 102 pairs. A wrong hit is a
-`different` pair that matches, and a correct hit is a `same` pair that matches.
-
-| | Wrong hits | 95% interval | Correct hits | 95% interval |
+| Test half, 102 pairs | Wrong hits | 95% interval | Correct hits | 95% interval |
 |---|---|---|---|---|
 | Rules alone | 0 of 61 (0.0%) | 0.0% to 5.9% | 0 of 41 (0.0%) | 0.0% to 8.6% |
 | Embeddings alone | 0 of 61 (0.0%) | 0.0% to 5.9% | 3 of 41 (7.3%) | 1.5% to 19.9% |
 | Both | 0 of 61 (0.0%) | 0.0% to 5.9% | 0 of 41 (0.0%) | 0.0% to 8.6% |
 
-- **The rules found none of the reworded questions,** in either half. They accept only very small
-  differences, and these pairs differ by more.
-- **Embeddings prevented no wrong hits,** because the rules made none.
-- **No pair was left out,** in either half: none was labelled `?`.
-- **Background, from the threshold half:** all three ways had 0 of 59 wrong hits and 0 of 39 correct hits.
+On the other half, all three had 0 of 59 wrong hits and 0 of 39 correct hits. No pair was left out.
 
-To repeat this without a network, run `uv run python -m evals.semantic.measure` in `backend`. It uses the
-embeddings saved in `backend/evals/semantic/embeddings.jsonl`.
+**Why I removed it:** embeddings prevented no wrong hit that the rules had missed, so the decision rule said
+to drop them. Removing the rules too was
+[a separate decision, made after measuring](backend/evals/semantic/REMOVAL.md), because they matched none of
+the 80 reworded pairs.
+
+**Extra check, not part of the decision rule:** a lower threshold finds more, but gives wrong answers. At 0.95,
+which the gateway had used until then, embeddings alone match 74 of the 80 `same` pairs and also 9 of the 120
+`different` ones.
+
+To repeat all of this without a network, run `uv run python -m evals.semantic.measure` in `backend`.
 
 ## Logging and cost
 
