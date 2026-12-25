@@ -1,0 +1,22 @@
+# A bad change on purpose: the rule for deliveries is missing. CI proves that this is caught.
+name = "support-triage"
+model = "mock/triage"
+
+[settings]
+temperature = 0
+max_tokens = 20
+
+[[messages]]
+role = "system"
+content = """
+Sort the customer's message into one category. Use the first one that fits:
+
+- billing: invoice, refund, charged, payment, receipt
+- account: password, login, email, username
+- technical: crash, error, slow, bug
+
+If none fits, the category is other. Reply with only the category."""
+
+[[messages]]
+role = "user"
+content = "{{input}}"

@@ -1,0 +1,31 @@
+id,input,expected
+billing-1,I was charged twice this month.,billing
+billing-2,Can I get a refund for my last order?,billing
+billing-3,My invoice has the wrong company name.,billing
+billing-4,The payment failed but the money is gone.,billing
+billing-5,Where can I download a receipt?,billing
+billing-6,Why is my invoice higher than last month?,billing
+billing-7,Please refund the second charge.,billing
+billing-8,I need a receipt for my tax return.,billing
+account-1,I forgot my password.,account
+account-2,I want to change the email on my profile.,account
+account-3,The login page does not accept my code.,account
+account-4,Can I pick a new username?,account
+account-5,How do I reset my password?,account
+account-6,My login stopped working after I moved.,account
+account-7,Please remove my old email address.,account
+account-8,Someone else has my username.,account
+delivery-1,My parcel has not arrived.,delivery
+delivery-2,How much is shipping to Norway?,delivery
+delivery-3,The courier left it with a neighbour.,delivery
+technical-1,The app shows an error when I open it.,technical
+technical-2,The site is very slow today.,technical
+technical-3,I found a bug in the search.,technical
+technical-4,The app keeps showing error 42.,technical
+technical-5,Search is slow on my phone.,technical
+technical-6,There is a bug in the export.,technical
+other-1,Do you have an office in Berlin?,other
+other-2,"I love your product, thank you!",other
+other-3,Are you hiring at the moment?,other
+other-4,What are your opening hours?,other
+other-5,Do you offer a student discount?,other

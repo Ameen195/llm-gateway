@@ -1,0 +1,48 @@
+name: Prompts
+
+# Tests a changed prompt against the one it replaces, and blocks the pull request if it got worse.
+#
+# Safe for pull requests from forks: `pull_request` gives them no secrets, and none are needed,
+# because the gateway runs inside the job with only its mock provider. Never change this to
+# `pull_request_target`, which would run a stranger's code with access to our secrets.
+on:
+  pull_request:
+    paths: ["backend/evals/support/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prompts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  support-triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          working-directory: backend
+      - run: uv sync --locked
+        working-directory: backend
+      - run: docker compose up --build --detach --wait --wait-timeout 120
+      - run: ./.github/scripts/evals-key.sh
+      - name: Get the prompt as it is on the target branch
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --depth=1 origin "$BASE"
+          git show "$BASE:backend/evals/support/prompt.toml" > "$RUNNER_TEMP/old-prompt.toml"
+      - name: Compare
+        working-directory: backend
+        run: >-
+          uv run --no-sync python -m gateway eval evals/support/prompt.toml
+          --dataset evals/support/cases.csv --compare-with "$RUNNER_TEMP/old-prompt.toml"
+          --fail-below 0.85 --max-worse 0 --max-cost 0
+      - if: failure()
+        run: docker compose logs

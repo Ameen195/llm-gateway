@@ -66,3 +66,43 @@ jobs:
       - run: curl --fail-with-body --silent --show-error http://127.0.0.1:8000/health
       - if: failure()
         run: docker compose logs
+
+  evaluations:
+    name: A bad prompt fails
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Only the mock is used: no provider key and no real calls.
+      EVAL: >-
+        uv run --no-sync python -m gateway eval --dataset evals/support/cases.csv
+        --fail-below 0.85 --max-worse 0 --compare-with evals/support/prompt.toml --max-cost 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          working-directory: backend
+      - run: uv sync --locked
+        working-directory: backend
+      - run: docker compose up --build --detach --wait --wait-timeout 120
+      - run: ./.github/scripts/evals-key.sh
+      # A test that cannot fail proves nothing, so all three endings are checked.
+      - name: The good prompt passes (0)
+        working-directory: backend
+        run: $EVAL evals/support/prompt.toml
+      - name: A bad prompt fails (1)
+        working-directory: backend
+        run: |
+          code=0; $EVAL evals/support/bad-prompt.toml || code=$?
+          test "$code" -eq 1
+      - name: A broken setup is something else (2)
+        working-directory: backend
+        env:
+          GATEWAY_URL: http://127.0.0.1:1
+        run: |
+          code=0; $EVAL evals/support/prompt.toml || code=$?
+          test "$code" -eq 2
+      - if: failure()
+        run: docker compose logs
