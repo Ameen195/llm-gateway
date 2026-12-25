@@ -226,6 +226,10 @@ for 40 answers. The labels and the rule were committed before the first verdict.
 So its verdicts should not decide anything alone. [All 7 disagreements](backend/evals/judge/RESULTS.md) are
 listed with the judge's reasons. Changing the judge would need new answers to test it with.
 
+After the results, I reviewed the 7 disagreements, and all 7 looked like my labelling mistakes. The labels and the
+result stay as they are, because I had already seen the judge's reasons. A repeat check is planned, with 40 new
+answers that are each labelled twice.
+
 A [small run](backend/evals/shop/README.md) with real models also works from start to end: Gemini answered 8
 questions and this judge passed all 8. That is too few cases, and too weak a judge, to say the prompt is good.
 

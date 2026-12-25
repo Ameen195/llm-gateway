@@ -13,6 +13,11 @@ All 40 verdicts were valid, and each is the judge's first. "Bad" and "good" are 
 Claude wrote the answers. A disagreement can be the judge's mistake or the person's, so all of them are below.
 The labels, rubrics and instructions were not changed afterwards.
 
+**Note, added after the results:** the person who wrote the labels reviewed the 7 disagreements, and all 7 looked
+like labelling mistakes. The labels and the result stay as they are. This review came after seeing the judge's
+reasons and covered only the disagreements, so it cannot replace the result. A repeat check is planned, with 40
+new answers that are each labelled twice.
+
 ## The person failed it, the judge passed it
 
 **4.** I bought this in spring. Can I return it now?
