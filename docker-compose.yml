@@ -9,7 +9,7 @@ x-backend-environment: &backend-environment
 
 services:
   postgres:
-    # Postgres 18 and pgvector 0.8.7 match Neon.
+    # Postgres 18 matches Neon. The first migrations need pgvector, though no table uses it now.
     image: pgvector/pgvector:0.8.7-pg18
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-gateway}
@@ -62,7 +62,6 @@ services:
       # No value means "take it from .env if it is there". Only this container gets them.
       GEMINI_API_KEY:
       GROQ_API_KEY:
-      EMBEDDINGS: ${EMBEDDINGS:-gemini}
     # Streams get 5 seconds to finish and request logs 3 more, so 10 would be too tight.
     stop_grace_period: 15s
     ports:

@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.core.auth import create_key
 from app.core.config import Settings
 from app.main import create_app
-from app.providers.catalog import Catalog, EmbeddingConfig, ProviderConfig
+from app.providers.catalog import Catalog, ProviderConfig
 from app.services.pricing import PriceEntry, load_price_file, sync_prices
 from tests.servers import FakeProvider, serve
 
@@ -138,7 +138,7 @@ TEST_PRICES = [
         }
     )
     for provider in ("gemini", "groq")
-    for model in (*FakeProvider.models, "test-embedding")
+    for model in FakeProvider.models
     if model != "unpriced"
 ]
 
@@ -230,13 +230,12 @@ class Gateway:
     async def budget(self, dollars: str) -> None:
         await self.change("projects", monthly_budget_usd=Decimal(dollars))
 
-    async def cache(self, *, semantic: bool = False, hours: int = 1) -> None:
+    async def cache(self, *, hours: int = 1) -> None:
         """Turn the cache on for this gateway's project."""
         await self.change(
             "projects",
             cache_ttl_seconds=hours * 3600,
             cache_secret=uuid.uuid4().hex,
-            semantic_cache=semantic,
         )
 
     async def totals(self) -> tuple[Any, Any]:
@@ -289,12 +288,10 @@ async def running_gateway(database_url: str, **overrides: Any) -> AsyncIterator[
                 "gemini_api_key": SecretStr(GEMINI_KEY),
                 "groq_api_key": SecretStr(GROQ_KEY),
                 "retry_wait_seconds": 0.01,
-                "embeddings": "mock",
                 **overrides,
             }
         )
-        embedding = EmbeddingConfig(base_url=f"{upstream_url}/v1beta", model="test-embedding")
-        app = create_app(settings, Catalog(gemini=provider, groq=provider, embedding=embedding))
+        app = create_app(settings, Catalog(gemini=provider, groq=provider))
         async with serve(app) as url:
             key = await create_key(app.state.engine, f"project-{uuid.uuid4().hex}")
             gateway = Gateway(url, key, app, upstream)

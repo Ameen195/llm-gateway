@@ -16,7 +16,6 @@ from app.services.log_writer import LogWriter
 from app.services.pricing import PriceCache
 from app.services.rate_limit import RateLimiter
 from app.services.router import build_router
-from app.services.semantic import build_semantic_cache
 from app.services.shared_calls import SharedCalls
 
 
@@ -44,7 +43,6 @@ def create_app(settings: Settings | None = None, catalog: Catalog | None = None)
         app.state.rate_limiter = RateLimiter(link)
         app.state.cache = ExactCache(link)
         app.state.shared_calls = SharedCalls()
-        app.state.semantic_cache = build_semantic_cache(settings, catalog, app.state.engine)
         app.state.log_writer = LogWriter(app.state.engine)
         app.state.log_writer.start()
         try:
@@ -53,7 +51,6 @@ def create_app(settings: Settings | None = None, catalog: Catalog | None = None)
             # First, while the database pool is still open.
             await app.state.log_writer.stop()
             await app.state.redis_link.stop()
-            await app.state.semantic_cache.aclose()
             await app.state.providers.aclose()
             await app.state.redis.aclose()
             await app.state.engine.dispose()

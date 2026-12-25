@@ -1,5 +1,7 @@
 """Measures the semantic cache exactly as DECISION.md says. Uses the saved embeddings: no network.
 
+The cache itself has been removed from the gateway: see REMOVAL.md.
+
 Run from `backend`: python -m evals.semantic.measure
 """
 
@@ -10,12 +12,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.services.question import comparable
 from evals.semantic.embed import load_embeddings
+from evals.semantic.question import comparable
 
 HERE = Path(__file__).parent
 RULES_COMMIT = "e43cadf452865507e0fba03887294e002f61d558"
 QUESTIONS_SHA256 = "3874c2afd8435318ec0d3870af959288326d350e62eecb1798a45bcb4b16d5e1"
+# What the gateway used until this was measured. DECISION.md does not ask about it.
+OLD_THRESHOLD = 0.95
 CLAUDE_LABELS_SHA256 = "c9c065b35b1ceec6692d958b9fa5d4cb2bd1f7b9798c0d88aac18f13fcb78053"
 
 
@@ -137,6 +141,15 @@ def main() -> None:
             if pair.rules or (matched and pair.label == "different"):
                 line = f"{name} | {pair.id} | {pair.label} | {pair.similarity:.4f}"
                 print(f"{line} | {', '.join(matched)} | {pair.a} | {pair.b}")
+    everything = [*threshold_half, *test_half]
+    print(
+        f"\nExtra check, not in DECISION.md: what the gateway's old threshold, {OLD_THRESHOLD}, did"
+    )
+    report(
+        "All pairs",
+        everything,
+        {"Embeddings alone": lambda pair: pair.similarity >= OLD_THRESHOLD},
+    )
 
 
 if __name__ == "__main__":

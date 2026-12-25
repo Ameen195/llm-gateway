@@ -43,12 +43,6 @@ class Settings(BaseSettings):
     # Redis only holds rate limits. Rather than wait for it, count in memory.
     redis_timeout_seconds: float = Field(default=0.1, gt=0)
 
-    # "mock" makes the semantic cache work without a key or network, for tests and demos.
-    embeddings: Literal["gemini", "mock"] = "gemini"
-    embedding_timeout_seconds: float = Field(default=1.0, gt=0)
-    # Provisional, until it is chosen by measuring labelled question pairs.
-    semantic_threshold: float = Field(default=0.95, gt=0, le=1)
-
     max_request_bytes: int = Field(default=1_000_000, gt=0)
 
     @field_validator("gemini_api_key", "groq_api_key")

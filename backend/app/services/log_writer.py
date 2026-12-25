@@ -28,7 +28,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import InstrumentedAttribute
 
-from app.models import MaintenanceRun, RequestAttempt, RequestLog, RequestText, SemanticEntry
+from app.models import MaintenanceRun, RequestAttempt, RequestLog, RequestText
 from app.services.budget import correct_budgets, month_of
 from app.services.pricing import Price, cost_of, load_prices, price_on
 from app.services.request_log import AttemptEntry, LogEntry
@@ -286,11 +286,7 @@ class LogWriter:
                 RequestText, RequestText.request_log_id, TEXT_RETENTION_DAYS
             )
             logs = await self._delete_old(RequestLog, RequestLog.id, LOG_RETENTION_DAYS)
-            async with self._engine.begin() as connection:
-                expired = await connection.execute(
-                    delete(SemanticEntry).where(SemanticEntry.expires_at < func.now())
-                )
-            log.info("old_request_logs_deleted", logs=logs, texts=texts, cached=expired.rowcount)
+            log.info("old_request_logs_deleted", logs=logs, texts=texts)
         except Exception as exc:
             log.warning("request_log_clean_up_failed", error=type(exc).__name__)
 

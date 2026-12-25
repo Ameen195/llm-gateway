@@ -11,13 +11,6 @@ class ProviderConfig(BaseModel):
     models: tuple[str, ...] = Field(min_length=1)
 
 
-class EmbeddingConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    base_url: str = Field(pattern=r"^https?://")
-    model: str = Field(min_length=1)
-
-
 class Catalog(BaseModel):
     """The contents of catalog.toml. A typo in the file stops the app at startup."""
 
@@ -25,7 +18,6 @@ class Catalog(BaseModel):
 
     gemini: ProviderConfig
     groq: ProviderConfig
-    embedding: EmbeddingConfig
 
 
 def load_catalog() -> Catalog:

@@ -15,13 +15,13 @@ from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.database import database_errors
 from app.core.errors import ApiError
-from app.models import ApiKey, Project, SemanticEntry
+from app.models import ApiKey, Project
 from app.services.rate_limit import RateLimiter
 
 _KEY_FORMAT = re.compile(r"gw_[A-Za-z0-9_-]{43}")
@@ -39,7 +39,6 @@ class AuthenticatedKey:
     fallbacks: dict[str, list[str]]
     cache_ttl_seconds: int | None
     cache_secret: str | None
-    semantic_cache: bool
 
 
 def _hash(key: str) -> str:
@@ -115,54 +114,30 @@ async def set_fallbacks(
         return True
 
 
-async def set_cache(
-    engine: AsyncEngine, project_name: str, ttl_seconds: int | None, *, semantic: bool = False
-) -> bool:
+async def set_cache(engine: AsyncEngine, project_name: str, ttl_seconds: int | None) -> bool:
     """Turn the cache on or off. False if the project does not exist."""
+    fresh = secrets.token_hex(32)
+    # Turning it off changes the secret, so that nothing cached so far can be found again.
+    secret = fresh if ttl_seconds is None else func.coalesce(Project.cache_secret, fresh)
     return await _change_cache(
-        engine,
-        project_name,
-        new_secret=ttl_seconds is None,
-        delete_semantic=not semantic,
-        cache_ttl_seconds=ttl_seconds,
-        semantic_cache=semantic,
+        engine, project_name, cache_ttl_seconds=ttl_seconds, cache_secret=secret
     )
 
 
 async def clear_cache(engine: AsyncEngine, project_name: str) -> bool:
     """Forget everything cached so far, and carry on."""
-    return await _change_cache(engine, project_name, new_secret=True, delete_semantic=True)
+    return await _change_cache(engine, project_name, cache_secret=secrets.token_hex(32))
 
 
-async def _change_cache(
-    engine: AsyncEngine,
-    project_name: str,
-    *,
-    new_secret: bool,
-    delete_semantic: bool,
-    **settings: Any,
-) -> bool:
-    fresh = secrets.token_hex(32)
+async def _change_cache(engine: AsyncEngine, project_name: str, **settings: Any) -> bool:
     async with engine.begin() as connection:
-        # The order matters. A request that is just finishing may be about to save an entry. It
-        # locks the project's row to do so (see SemanticCache.save). Either it gets there first,
-        # and is deleted below, or it finds that the secret has changed, and saves nothing.
-        project_id = await connection.scalar(
+        result = await connection.execute(
             update(Project)
             .where(Project.name == project_name)
-            .values(
-                cache_secret=fresh if new_secret else func.coalesce(Project.cache_secret, fresh),
-                **settings,
-            )
+            .values(**settings)
             .returning(Project.id)
         )
-        if project_id is None:
-            return False
-        if delete_semantic:
-            await connection.execute(
-                delete(SemanticEntry).where(SemanticEntry.project_id == project_id)
-            )
-        return True
+        return result.first() is not None
 
 
 async def find_key(engine: AsyncEngine, key: str) -> AuthenticatedKey | None:
@@ -181,7 +156,6 @@ async def find_key(engine: AsyncEngine, key: str) -> AuthenticatedKey | None:
                     Project.fallbacks,
                     Project.cache_ttl_seconds,
                     Project.cache_secret,
-                    Project.semantic_cache,
                 )
                 .join(Project, Project.id == ApiKey.project_id)
                 .where(ApiKey.key_hash == _hash(key), ApiKey.revoked_at.is_(None))

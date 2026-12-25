@@ -10,7 +10,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.providers.catalog import load_catalog
-from app.providers.embeddings import MockEmbedder
 from app.providers.mock import MockProvider
 from app.services.pricing import (
     Price,
@@ -107,7 +106,6 @@ def test_every_model_has_a_price() -> None:
     offered = {("mock", model) for model in MockProvider.models}
     offered |= {("gemini", model) for model in catalog.gemini.models}
     offered |= {("groq", model) for model in catalog.groq.models}
-    offered |= {("gemini", catalog.embedding.model), ("mock", MockEmbedder.model)}
 
     today = datetime.now(UTC).date()
     priced = {

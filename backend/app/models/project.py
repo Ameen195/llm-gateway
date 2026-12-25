@@ -26,6 +26,4 @@ class Project(Base):
     # Mixed into every cache key, so projects cannot share entries. Changing it makes everything
     # cached so far impossible to find.
     cache_secret: Mapped[str | None] = mapped_column(String(64))
-    # Also match questions that mean the same. Sends them to Google to be embedded.
-    semantic_cache: Mapped[bool] = mapped_column(server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

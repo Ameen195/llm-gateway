@@ -1,0 +1,28 @@
+Threshold, chosen on the threshold half: 0.988
+
+Test half: 102 pairs, 0 left out as `?`
+
+| | Wrong hits | 95% interval | Correct hits | 95% interval |
+|---|---|---|---|---|
+| Rules alone | 0 of 61 (0.0%) | 0.0% to 5.9% | 0 of 41 (0.0%) | 0.0% to 8.6% |
+| Embeddings alone | 0 of 61 (0.0%) | 0.0% to 5.9% | 3 of 41 (7.3%) | 1.5% to 19.9% |
+| Both | 0 of 61 (0.0%) | 0.0% to 5.9% | 0 of 41 (0.0%) | 0.0% to 8.6% |
+
+Threshold half, background only: 98 pairs, 0 left out as `?`
+
+| | Wrong hits | 95% interval | Correct hits | 95% interval |
+|---|---|---|---|---|
+| Rules alone | 0 of 59 (0.0%) | 0.0% to 6.1% | 0 of 39 (0.0%) | 0.0% to 9.0% |
+| Embeddings alone | 0 of 59 (0.0%) | 0.0% to 6.1% | 0 of 39 (0.0%) | 0.0% to 9.0% |
+| Both | 0 of 59 (0.0%) | 0.0% to 6.1% | 0 of 39 (0.0%) | 0.0% to 9.0% |
+
+Every wrong hit, and every pair that the rules match:
+
+
+Extra check, not in DECISION.md: what the gateway's old threshold, 0.95, did
+
+All pairs: 200 pairs, 0 left out as `?`
+
+| | Wrong hits | 95% interval | Correct hits | 95% interval |
+|---|---|---|---|---|
+| Embeddings alone | 9 of 120 (7.5%) | 3.5% to 13.8% | 74 of 80 (92.5%) | 84.4% to 97.2% |

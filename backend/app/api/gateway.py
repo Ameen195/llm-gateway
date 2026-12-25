@@ -23,7 +23,6 @@ from app.services.cache import (
 from app.services.replies import as_chunks, as_new, new_id, worth_keeping
 from app.services.request_log import RequestRecord
 from app.services.router import ProviderRouter
-from app.services.semantic import semantic_question
 from app.services.shared_calls import Reader, SharedCall
 
 router = APIRouter(prefix="/v1", tags=["gateway"])
@@ -201,8 +200,6 @@ def _from_store(stored: CachedReply, body: ChatRequest, record: RequestRecord) -
 
 def _shared_headers(call: SharedCall, record: RequestRecord, leads: bool) -> dict[str, str]:
     assert call.model is not None  # noqa: S101
-    if call.source == "semantic":
-        return _headers(call.model, 0, "SEMANTIC")
     # Joining is a hit for the app: it got its answer without a provider call.
     return _headers(call.model, record.calls, "MISS" if leads else "HIT")
 
@@ -242,21 +239,7 @@ async def _produce(
         else:
             record.finish("ok", 200)
 
-    question = semantic_question(body, key)
-    vector: list[float] | None = None
     try:
-        if question is not None:
-            vector = await state.semantic_cache.embed(question, record, budget)
-        if question is not None and vector is not None:
-            similar: CachedReply | None = await state.semantic_cache.find(question, vector)
-            if similar is not None:
-                reply = as_new(similar.reply)
-                call.started(similar.model, "semantic")
-                record.answered_from_cache("semantic", similar.model, similar.tokens, reply)
-                finish_record()
-                call.finish(reply, similar.tokens)
-                return
-
         record.missed_cache()
         providers: ProviderRouter = state.providers
         answer: JsonObject | None
@@ -293,5 +276,3 @@ async def _produce(
     assert key.cache_ttl_seconds is not None  # noqa: S101
     cached = CachedReply(model, answer, record.answer_tokens)
     await state.cache.put(digest, cached, key.cache_ttl_seconds)
-    if question is not None and vector is not None:
-        await state.semantic_cache.save(question, vector, cached, key.cache_ttl_seconds)

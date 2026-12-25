@@ -1,13 +1,13 @@
-"""The rules that stop the semantic cache from giving someone the answer to another question.
+"""The wording rules that evals/semantic measures. The gateway no longer uses them.
 
-None of these questions are in the labelled set in evals/semantic, which measures the rules.
+None of these questions are in the labelled set, or the measurement would not have been fair.
 """
 
 import itertools
 
 import pytest
 
-from app.services.question import MAX_LENGTH, comparable
+from evals.semantic.question import MAX_LENGTH, comparable
 
 
 def same_question(first: str, second: str) -> bool:

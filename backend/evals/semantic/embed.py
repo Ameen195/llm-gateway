@@ -16,11 +16,11 @@ from pathlib import Path
 
 import httpx
 
-from app.models.semantic_entry import DIMENSIONS
-from app.providers.catalog import load_catalog
-
 HERE = Path(__file__).parent
 SAVED = HERE / "embeddings.jsonl"
+BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+MODEL = "gemini-embedding-2"
+DIMENSIONS = 768
 PER_CALL = 100
 # The free tier limits requests per minute, and may count every question in a call as one.
 SECONDS_BETWEEN_CALLS = 65
@@ -44,17 +44,17 @@ def load_embeddings() -> dict[str, tuple[float, ...]]:
     return vectors
 
 
-def embed(client: httpx.Client, model: str, questions: list[str]) -> list[list[float]]:
-    """Every question is sent exactly as the gateway sends it (see app/providers/embeddings.py)."""
+def embed(client: httpx.Client, questions: list[str]) -> list[list[float]]:
+    """Every question is sent exactly as the semantic cache sent it."""
     requests = [
         {
-            "model": f"models/{model}",
+            "model": f"models/{MODEL}",
             "content": {"parts": [{"text": f"task: sentence similarity | query: {question}"}]},
             "outputDimensionality": DIMENSIONS,
         }
         for question in questions
     ]
-    response = client.post(f"/models/{model}:batchEmbedContents", json={"requests": requests})
+    response = client.post(f"/models/{MODEL}:batchEmbedContents", json={"requests": requests})
     if not response.is_success:
         sys.exit(f"HTTP {response.status_code}: {response.text[:1500]}")
     reply = response.json()
@@ -67,7 +67,6 @@ def embed(client: httpx.Client, model: str, questions: list[str]) -> list[list[f
 
 
 def main() -> None:
-    config = load_catalog().embedding
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         sys.exit("GEMINI_API_KEY is not set")
@@ -75,16 +74,16 @@ def main() -> None:
     missing = [question for question in all_questions() if question not in done]
     batches = [missing[i : i + PER_CALL] for i in range(0, len(missing), PER_CALL)]
     headers = {"x-goog-api-key": api_key}
-    with httpx.Client(base_url=config.base_url, headers=headers, timeout=60) as client:
+    with httpx.Client(base_url=BASE_URL, headers=headers, timeout=60) as client:
         for number, batch in enumerate(batches, 1):
             if number > 1:
                 time.sleep(SECONDS_BETWEEN_CALLS)
             print(f"call {number} of {len(batches)}: {len(batch)} questions", flush=True)
-            vectors = embed(client, config.model, batch)
+            vectors = embed(client, batch)
             with SAVED.open("a", encoding="ascii", newline="\n") as file:
                 for question, vector in zip(batch, vectors, strict=True):
                     packed = base64.b64encode(struct.pack(f"<{DIMENSIONS}f", *vector)).decode()
-                    row = {"question": question, "model": config.model, "float32": packed}
+                    row = {"question": question, "model": MODEL, "float32": packed}
                     file.write(json.dumps(row) + "\n")
     print(f"{len(load_embeddings())} questions have an embedding")
 

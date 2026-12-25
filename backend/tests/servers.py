@@ -62,9 +62,6 @@ class FakeProvider:
     authorization: list[str] = field(default_factory=list)
     # What a model should do next, instead of what its name says: {"ok": ["500", "ok"]}.
     plan: dict[str, list[str]] = field(default_factory=dict)
-    embedding: str = "works"
-    embedded: list[dict[str, Any]] = field(default_factory=list)
-    embedding_keys: list[str] = field(default_factory=list)
     received: asyncio.Event = field(default_factory=asyncio.Event)
     stream_closed: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -109,30 +106,12 @@ class FakeProvider:
 
     @property
     def app(self) -> Starlette:
-        return Starlette(
-            routes=[
-                Route("/v1/chat/completions", self._chat, methods=["POST"]),
-                Route("/v1beta/models/{model}", self._embed, methods=["POST"]),
-            ]
-        )
-
-    async def _embed(self, request: Request) -> Response:
-        """Google's embedContent. `embedding` says what to do instead of answering."""
-        self.embedded.append(await request.json())
-        self.embedding_keys.append(request.headers["x-goog-api-key"])
-        if self.embedding == "hangs":
-            await asyncio.wait_for(self._disconnected(request), 10)
-        if self.embedding == "fails":
-            return JSONResponse({"error": {"message": "overloaded"}}, 503)
-        size = 5 if self.embedding == "wrong-size" else 768
-        vector = [1.0] + [0.0] * (size - 1)
-        return JSONResponse(
-            {"embedding": {"values": vector}, "usageMetadata": {"promptTokenCount": 12}}
-        )
+        return Starlette(routes=[Route("/v1/chat/completions", self._chat, methods=["POST"])])
 
     async def _chat(self, request: Request) -> Response:
         body = await request.json()
         self.requests.append(body)
+        number = len(self.requests)  # Now, because more may arrive before the answer starts.
         self.authorization.append(request.headers["authorization"])
         self.received.set()
         model: str = body["model"]
@@ -149,13 +128,13 @@ class FakeProvider:
             finally:
                 self.stream_closed.set()
         if body.get("stream"):
-            return StreamingResponse(self._stream(model), media_type="text/event-stream")
+            return StreamingResponse(self._stream(model, number), media_type="text/event-stream")
         if model == "not-json":
             return Response("<html>oops</html>")
         message: dict[str, Any] = {"role": "assistant", "content": "Hello there"}
         finish = {"hits-limit": "length", "filtered": "content_filter"}.get(model, "stop")
         if model == "unique":
-            message["content"] = f"Answer {len(self.requests)}"
+            message["content"] = f"Answer {number}"
             await asyncio.sleep(0.2)
         elif model == "long":
             message["content"] = "x" * 70_000
@@ -199,15 +178,15 @@ class FakeProvider:
             case _:
                 return JSONResponse({"error": {"message": f"failed for {key}"}}, int(model))
 
-    async def _stream(self, model: str) -> AsyncGenerator[bytes]:
+    async def _stream(self, model: str, number: int) -> AsyncGenerator[bytes]:
         try:
-            async for item in self._events(model):
+            async for item in self._events(model, number):
                 data = item if isinstance(item, str) else json.dumps(item, ensure_ascii=False)
                 yield f"data: {data}\n\n".encode()
         finally:
             self.stream_closed.set()
 
-    async def _events(self, model: str) -> AsyncGenerator[dict[str, Any] | str]:
+    async def _events(self, model: str, number: int) -> AsyncGenerator[dict[str, Any] | str]:
         every = {"usage": USAGE} if model == "usage-on-every-chunk" else {}
         if model == "thinks-out-of-sight":
             # What gemini-helium really sent: running counts, with 202 thinking tokens that are
@@ -218,7 +197,6 @@ class FakeProvider:
             yield chunk(" sheep", usage=HELIUM_USAGE)
             await asyncio.sleep(10)
         if model == "unique":
-            number = len(self.requests)
             yield chunk("Answer")
             await asyncio.sleep(0.2)
             yield chunk(f" {number}")

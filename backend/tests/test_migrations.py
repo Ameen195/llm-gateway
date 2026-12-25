@@ -37,6 +37,53 @@ def test_upgrade_downgrade_upgrade(monkeypatch: pytest.MonkeyPatch, empty_databa
     assert asyncio.run(_has_pgvector(empty_database))
 
 
+def test_removing_the_semantic_cache_keeps_the_logs(
+    monkeypatch: pytest.MonkeyPatch, empty_database: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", empty_database)
+    monkeypatch.setenv("REDIS_URL", REDIS_URL)
+    config = Config(ALEMBIC_INI)
+    command.upgrade(config, "0006")
+
+    async def run(statement: str) -> list[tuple[object, ...]]:
+        engine = create_async_engine(empty_database)
+        try:
+            async with engine.begin() as connection:
+                result = await connection.execute(text(statement))
+                return [tuple(row) for row in result] if result.returns_rows else []
+        finally:
+            await engine.dispose()
+
+    for statement in (
+        "INSERT INTO projects (name, semantic_cache, cache_ttl_seconds) VALUES ('p', true, 60)",
+        "INSERT INTO api_keys (project_id, key_hash, prefix) VALUES (1, 'h', 'x')",
+        "INSERT INTO request_logs (id, request_id, project_id, api_key_id, started_at,"
+        " requested_model, streamed, status, http_status, prompt_tokens, output_tokens,"
+        " tokens_estimated, cost_usd, latency_ms, attempts, cache_status) VALUES"
+        " (gen_random_uuid(), 'r', 1, 1, now(), 'm', false, 'ok', 200, 3, 2, false, 0.5, 9, 1,"
+        " 'semantic')",
+        "INSERT INTO request_attempts (id, request_log_id, number, kind, provider, provider_model,"
+        " status, waited_ms, latency_ms, prompt_tokens, output_tokens, tokens_estimated)"
+        " SELECT gen_random_uuid(), id, n, kind, 'gemini', model, 'ok', 0, 9, 3, 2, false"
+        " FROM request_logs, (VALUES (1, 'embedding', 'gemini-embedding-2'), (2, 'chat', 'm'))"
+        " AS made (n, kind, model)",
+        "INSERT INTO semantic_entries (id, project_id, context, wording, embedding_model,"
+        " embedding, reply, expires_at) VALUES (gen_random_uuid(), 1, 'c', 'w', 'm',"
+        " array_fill(1, ARRAY[768])::vector, '{}', now())",
+    ):
+        asyncio.run(run(statement))
+
+    command.upgrade(config, "head")
+    attempts = "SELECT provider_model FROM request_attempts ORDER BY number"
+    assert asyncio.run(run(attempts)) == [("gemini-embedding-2",), ("m",)]
+    assert asyncio.run(run("SELECT cost_usd FROM request_logs")) == [(Decimal("0.5"),)]
+    assert asyncio.run(run("SELECT cache_ttl_seconds FROM projects")) == [(60,)]
+
+    command.downgrade(config, "0006")
+    kinds = asyncio.run(run("SELECT kind FROM request_attempts ORDER BY number"))
+    assert kinds == [("embedding",), ("chat",)]
+
+
 def test_models_match_migrations(monkeypatch: pytest.MonkeyPatch, empty_database: str) -> None:
     """Fails when a model changes without a matching migration."""
     monkeypatch.setenv("DATABASE_URL", empty_database)

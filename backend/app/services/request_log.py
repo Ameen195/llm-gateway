@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 log = structlog.stdlib.get_logger("app.request_log")
 
 Status = Literal["ok", "error", "cancelled"]
-CacheStatus = Literal["hit", "semantic", "joined", "miss"]
+CacheStatus = Literal["hit", "joined", "miss"]
 
 MAX_NAME = 200
 MAX_TEXT = 20_000
@@ -58,7 +58,6 @@ class AttemptEntry:
     waited_ms: int
     latency_ms: int
     usage: TokenUsage
-    kind: Literal["chat", "embedding"] = "chat"
 
 
 @dataclass(frozen=True)
@@ -100,8 +99,8 @@ class LogEntry:
 
     @property
     def calls(self) -> list[AttemptEntry]:
-        """The attempts that reached a provider. Embeddings are not attempts to answer."""
-        return [a for a in self.attempts if a.status != "skipped" and a.kind == "chat"]
+        """The attempts that reached a provider."""
+        return [attempt for attempt in self.attempts if attempt.status != "skipped"]
 
 
 class _Attempt:
@@ -165,14 +164,13 @@ class RequestRecord:
     @property
     def calls(self) -> int:
         """Provider calls so far."""
-        done = sum(1 for a in self._attempts if a.status != "skipped" and a.kind == "chat")
+        done = sum(attempt.status != "skipped" for attempt in self._attempts)
         return done + (self._current is not None)
 
     @property
     def answer_tokens(self) -> TokenUsage:
         """What the last finished call used."""
-        chats = [attempt for attempt in self._attempts if attempt.kind == "chat"]
-        return chats[-1].usage if chats else NO_TOKENS
+        return self._attempts[-1].usage if self._attempts else NO_TOKENS
 
     def missed_cache(self) -> None:
         self._cache_status = "miss"
@@ -193,25 +191,6 @@ class RequestRecord:
         if self._key.store_text and reply is not None:
             message = reply["choices"][0].get("message") or {}
             self._cached_text = "".join(message_texts(message))
-
-    def embedded(
-        self, provider: str, model: str, started: float, tokens: TokenUsage, error: str | None
-    ) -> None:
-        """The semantic cache made a call of its own. It costs money, so it is logged."""
-        self._attempts.append(
-            AttemptEntry(
-                id=uuid.uuid7(),
-                number=len(self._attempts) + 1,
-                provider=provider,
-                provider_model=model,
-                status="error" if error else "ok",
-                error_code=error,
-                waited_ms=0,
-                latency_ms=_ms_since(started),
-                usage=tokens,
-                kind="embedding",
-            )
-        )
 
     def begin_attempt(self, provider: str, model: str, waited_seconds: float = 0.0) -> None:
         """A provider is about to be called, so from here on the request may cost money."""

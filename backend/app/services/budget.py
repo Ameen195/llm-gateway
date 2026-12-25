@@ -183,34 +183,13 @@ class BudgetGuard:
             )
             if price is None:
                 raise PriceUnknownError(f"{provider}/{model}")
-            await self._reserve_cost(cost_of(usage, price))
-
-    async def reserve_embedding(self, provider: str, model: str, tokens: int) -> bool:
-        """Set aside the small cost of an embedding. False if not even that fits."""
-        if self._budget is None:
-            return True
-        try:
-            async with database_errors():
-                day = self._started_at.astimezone(UTC).date()
-                price = await self._prices.find(provider, model, day)
-                if price is None:
-                    return False
-                await self._reserve_cost(cost_of(TokenUsage(tokens, 0), price))
-        except BudgetExceededError:
-            return False
-        self.attempt_failed(refused=False)  # Whatever happens next, it may be billed.
-        return True
-
-    async def _reserve_cost(self, cost: Decimal) -> None:
-        budget = self._budget
-        assert budget is not None  # noqa: S101
-        self._this_attempt = cost
-        missing = self._already_risked + cost - self._reserved
-        if missing <= 0:
-            return
-        if not await self._add_reservation(missing):
-            raise BudgetExceededError(missing, budget)
-        self._reserved += missing
+            self._this_attempt = cost_of(usage, price)
+            missing = self._already_risked + self._this_attempt - self._reserved
+            if missing <= 0:
+                return
+            if not await self._add_reservation(missing):
+                raise BudgetExceededError(missing, self._budget)
+            self._reserved += missing
 
     def attempt_failed(self, *, refused: bool) -> None:
         """Keep the money aside, unless the provider certainly did no work."""

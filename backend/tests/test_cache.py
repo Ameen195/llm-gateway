@@ -316,20 +316,20 @@ async def test_commands(
     engine = gateway.app.state.engine
     gateway.key = await create_key(engine, name)
 
-    async def settings() -> tuple[int | None, bool]:
+    async def hours() -> float | None:
         key = await find_key(engine, gateway.key)
         assert key is not None
-        return key.cache_ttl_seconds, key.semantic_cache
+        return key.cache_ttl_seconds and key.cache_ttl_seconds / 3600
 
-    assert await settings() == (None, False)
+    assert await hours() is None
     assert await cli(["set-cache", "--project", name, "on"]) == 0
-    assert await settings() == (3600, False)
-    assert await cli(["set-cache", "--project", name, "on", "--hours", "24", "--semantic"]) == 0
-    assert await settings() == (86_400, True)
+    assert await hours() == 1
+    assert await cli(["set-cache", "--project", name, "on", "--hours", "24"]) == 0
+    assert await hours() == 24
     assert await cli(["clear-cache", "--project", name]) == 0
-    assert await settings() == (86_400, True)
+    assert await hours() == 24
     assert await cli(["set-cache", "--project", name, "off"]) == 0
-    assert await settings() == (None, False)
+    assert await hours() is None
     assert await cli(["set-cache", "--project", "nobody", "on"]) == 1
     assert await cli(["clear-cache", "--project", "nobody"]) == 1
     with pytest.raises(SystemExit):

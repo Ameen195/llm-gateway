@@ -6,7 +6,6 @@ from app.models.budget import BudgetMonth, BudgetReservation
 from app.models.model_price import ModelPrice
 from app.models.project import Project
 from app.models.request_log import MaintenanceRun, RequestAttempt, RequestLog, RequestText
-from app.models.semantic_entry import SemanticEntry
 
 __all__ = [
     "ApiKey",
@@ -19,5 +18,4 @@ __all__ = [
     "RequestAttempt",
     "RequestLog",
     "RequestText",
-    "SemanticEntry",
 ]

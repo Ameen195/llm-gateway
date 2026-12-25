@@ -61,8 +61,8 @@ class RequestLog(Base):
     # Null means a price is unknown, which is not the same as free.
     cost_usd: Mapped[Decimal | None] = mapped_column(COST)
 
-    # hit, semantic or joined (it shared the answer of an identical request that was still
-    # running), or miss. Null if the request could not use the cache.
+    # hit, joined (it shared the answer of an identical request that was still running) or miss.
+    # Null if the request could not use the cache.
     cache_status: Mapped[str | None] = mapped_column(String(10))
     # What the provider call that was avoided would have cost, at the price of that day.
     saved_usd: Mapped[Decimal | None] = mapped_column(COST)
@@ -85,9 +85,6 @@ class RequestAttempt(Base):
         ForeignKey("request_logs.id", ondelete="CASCADE")
     )
     number: Mapped[int]
-    # chat, or embedding for the semantic cache's own calls. Those count in the request's cost but
-    # not in its tokens or its number of attempts.
-    kind: Mapped[str] = mapped_column(String(10), server_default="chat")
     provider: Mapped[str] = mapped_column(String(50))
     provider_model: Mapped[str] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(10))

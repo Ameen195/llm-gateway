@@ -11,13 +11,11 @@ import asyncio
 from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from types import TracebackType
-from typing import Literal, Self
+from typing import Self
 
 from app.providers.base import JsonObject, ProviderError
 from app.services.replies import ReplyBuilder, as_chunks, encoded_size
 from app.services.usage import NO_TOKENS, TokenUsage
-
-Source = Literal["provider", "semantic"]
 
 
 class SlowReaderError(Exception):
@@ -39,7 +37,6 @@ class SharedCall:
         self.live = live
         self.done = False
         self.model: str | None = None  # known once the answer has started
-        self.source: Source = "provider"
         self.tokens: TokenUsage = NO_TOKENS
         self.leader_left = False
         self.joinable = True
@@ -58,8 +55,8 @@ class SharedCall:
 
     # --- For the task that calls the provider ----------------------------------------------
 
-    def started(self, model: str, source: Source = "provider") -> None:
-        self.model, self.source = model, source
+    def started(self, model: str) -> None:
+        self.model = model
 
     async def add(self, chunk: JsonObject) -> None:
         """Pass a chunk on. Waits only if the single reader is too far behind."""

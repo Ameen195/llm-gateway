@@ -54,17 +54,16 @@ def _no_project(name: str) -> int:
     return 1
 
 
-async def _cache(engine: AsyncEngine, project: str, state: str, hours: int, semantic: bool) -> int:
+async def _cache(engine: AsyncEngine, project: str, state: str, hours: int) -> int:
     if state == "off":
         if not await set_cache(engine, project, None):
             return _no_project(project)
         print(f"{project}: cache off, and everything cached is forgotten", file=sys.stderr)
         return 0
-    if not await set_cache(engine, project, hours * 3600, semantic=semantic):
+    if not await set_cache(engine, project, hours * 3600):
         return _no_project(project)
-    also = ", also for questions with the same meaning" if semantic else ""
     period = "1 hour" if hours == 1 else f"{hours} hours"
-    print(f"{project}: replies are cached for {period}{also}", file=sys.stderr)
+    print(f"{project}: replies are cached for {period}", file=sys.stderr)
     return 0
 
 
@@ -189,12 +188,6 @@ async def main(arguments: list[str]) -> int:
     cache.add_argument("--project", required=True)
     cache.add_argument("state", choices=["on", "off"])
     cache.add_argument("--hours", type=_cache_hours, default=1, help="1 to 168, default: 1")
-    cache.add_argument(
-        "--semantic",
-        action="store_true",
-        help="also reuse replies to questions with the same meaning. Sends each question to "
-        "Google, which may use text from its free tier to improve its products",
-    )
     clear = commands.add_parser("clear-cache", help="forget a project's cached replies")
     clear.add_argument("--project", required=True)
     fallback = commands.add_parser(
@@ -237,9 +230,7 @@ async def main(arguments: list[str]) -> int:
         if options.command == "store-text":
             return await _store_text(engine, options.project, options.state == "on")
         if options.command == "set-cache":
-            return await _cache(
-                engine, options.project, options.state, options.hours, options.semantic
-            )
+            return await _cache(engine, options.project, options.state, options.hours)
         if options.command == "clear-cache":
             return await _clear_cache(engine, options.project)
         if options.command == "set-rate-limit":
