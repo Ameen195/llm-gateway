@@ -22,14 +22,17 @@ import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
+from argon2 import PasswordHasher
 from fastapi import FastAPI
 from openai import AsyncOpenAI
 from pydantic import SecretStr
 from sqlalchemy import Row, make_url, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.admin.sessions import COOKIE
 from app.core.auth import create_key
 from app.core.config import Settings
+from app.core.login_guard import LoginGuard
 from app.main import create_app
 from app.providers.catalog import Catalog, ProviderConfig, QuotaConfig
 from app.services.pricing import PriceEntry, load_price_file, sync_prices
@@ -199,6 +202,14 @@ async def silent_port() -> AsyncIterator[int]:
 GEMINI_KEY = "fake-gemini-key-do-not-leak"
 GROQ_KEY = "fake-groq-key-do-not-leak"
 
+# Only for tests. The hash is a cheap one, or every test with a login would be slow.
+ADMIN_PASSWORD = "throwaway password for tests"
+ADMIN_HASH = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash(ADMIN_PASSWORD)
+
+
+# What a browser adds when a page of the dashboard itself sends something.
+OWN_PAGE = {"Sec-Fetch-Site": "same-origin"}
+
 
 @dataclass
 class Gateway:
@@ -206,6 +217,7 @@ class Gateway:
     key: str
     app: FastAPI
     upstream: FakeProvider
+    session: str | None = None
 
     def sdk(self, **options: Any) -> AsyncOpenAI:
         """The official SDK, changing only what an app would. Retries are off to see errors."""
@@ -270,6 +282,32 @@ class Gateway:
         async with self.app.state.engine.connect() as connection:
             return list(await connection.execute(query, {"prefix": self.key[:11]}))
 
+    async def log_in(self) -> str:
+        """The value of a session cookie."""
+        async with httpx.AsyncClient(base_url=self.url) as client:
+            response = await client.post(
+                "/admin/login", json={"password": ADMIN_PASSWORD}, headers=OWN_PAGE
+            )
+        assert response.status_code == 200, response.text
+        return response.headers["Set-Cookie"].split(";")[0].partition("=")[2]
+
+    async def admin(
+        self, method: str, path: str, body: Any = None, *, expect: int = 200, **query: Any
+    ) -> Any:
+        """Ask the admin API, logged in."""
+        if self.session is None:
+            self.session = await self.log_in()
+        async with httpx.AsyncClient(base_url=self.url, timeout=10) as client:
+            response = await client.request(
+                method,
+                f"/admin{path}",
+                json=body,
+                params=query,
+                headers={"Cookie": f"{COOKIE}={self.session}", **OWN_PAGE},
+            )
+        assert response.status_code == expect, response.text
+        return response.json() if response.content else None
+
     def http(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             base_url=self.url, headers={"Authorization": f"Bearer {self.key}"}, timeout=10
@@ -291,6 +329,7 @@ async def running_gateway(database_url: str, **overrides: Any) -> AsyncIterator[
                 "database_url": SecretStr(database_url),
                 "gemini_api_key": SecretStr(GEMINI_KEY),
                 "groq_api_key": SecretStr(GROQ_KEY),
+                "admin_password_hash": SecretStr(ADMIN_HASH),
                 "retry_wait_seconds": 0.01,
                 **overrides,
             }
@@ -300,6 +339,10 @@ async def running_gateway(database_url: str, **overrides: Any) -> AsyncIterator[
         async with serve(app) as url:
             key = await create_key(app.state.engine, f"project-{uuid.uuid4().hex}")
             gateway = Gateway(url, key, app, upstream)
+            # Of its own, or the wrong passwords of one test would lock out another one.
+            app.state.login_guard = LoginGuard(
+                app.state.redis_link, prefix=f"login:{uuid.uuid4()}:"
+            )
             await gateway.change("api_keys", requests_per_minute=60_000)  # Not in the way.
             yield gateway
 

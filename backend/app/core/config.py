@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
 
+    # Made by `python -m app.cli hash-password`. Without it nobody can log in to the dashboard.
+    admin_password_hash: SecretStr | None = None
+
     provider_connect_timeout_seconds: float = Field(default=5.0, gt=0)
     # Long, because thinking models can be silent for a while before they start writing.
     provider_first_chunk_timeout_seconds: float = Field(default=60.0, gt=0)
@@ -50,10 +53,10 @@ class Settings(BaseSettings):
 
     max_request_bytes: int = Field(default=1_000_000, gt=0)
 
-    @field_validator("gemini_api_key", "groq_api_key")
+    @field_validator("gemini_api_key", "groq_api_key", "admin_password_hash")
     @classmethod
     def _blank_means_unset(cls, value: SecretStr | None) -> SecretStr | None:
-        """.env.example lists the keys with no value, which arrives as an empty string."""
+        """.env.example lists them with no value, which arrives as an empty string."""
         stripped = value.get_secret_value().strip() if value else ""
         return SecretStr(stripped) if stripped else None
 

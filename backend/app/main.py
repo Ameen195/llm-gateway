@@ -3,12 +3,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import evals, gateway, health
+from app.api import admin, evals, gateway, health
 from app.api.errors import add_error_handlers
 from app.core.config import Settings
 from app.core.database import create_engine
 from app.core.logging import configure_logging
-from app.core.middleware import BodyLimitMiddleware, RequestContextMiddleware
+from app.core.login_guard import LoginGuard
+from app.core.middleware import BodyLimitMiddleware, NoStoreMiddleware, RequestContextMiddleware
+from app.core.passwords import AdminPassword
 from app.core.redis import RedisLink, create_redis
 from app.evals.worker import EvalWorker
 from app.providers.catalog import Catalog, load_catalog
@@ -48,6 +50,7 @@ def create_app(settings: Settings | None = None, catalog: Catalog | None = None)
         await link.start()
         app.state.redis_link = link
         app.state.rate_limiter = RateLimiter(link)
+        app.state.login_guard = LoginGuard(link)
         app.state.cache = ExactCache(link)
         app.state.shared_calls = SharedCalls()
         app.state.log_writer = LogWriter(app.state.engine)
@@ -79,11 +82,16 @@ def create_app(settings: Settings | None = None, catalog: Catalog | None = None)
 
     app = FastAPI(title="LLM Gateway", lifespan=lifespan)
     app.state.settings = settings
+    app.state.catalog = catalog
+    app.state.admin_password = AdminPassword(settings.admin_password_hash)
     # The last one added runs first, so even a rejected body gets a request ID and a log line.
+    app.add_middleware(NoStoreMiddleware, prefix="/admin")
     app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(RequestContextMiddleware)
     add_error_handlers(app)
     app.include_router(health.router)
     app.include_router(gateway.router)
     app.include_router(evals.router)
+    app.include_router(admin.public)
+    app.include_router(admin.router)
     return app

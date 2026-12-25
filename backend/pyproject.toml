@@ -5,6 +5,7 @@ description = "OpenAI-compatible gateway with cost tracking, caching, fallback a
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",
+    "argon2-cffi>=25.1.0",
     "asyncpg>=0.32.0",
     "fastapi>=0.168.4",
     "httpx>=0.29.0",

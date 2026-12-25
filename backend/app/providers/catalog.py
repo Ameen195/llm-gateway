@@ -3,6 +3,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.providers.mock import MockProvider
+
 
 class QuotaConfig(BaseModel):
     """A provider's own limits, for each of its models."""
@@ -31,6 +33,19 @@ class Catalog(BaseModel):
 
     gemini: ProviderConfig
     groq: ProviderConfig
+
+
+def known_models(catalog: Catalog) -> set[str]:
+    """Every name that an app can ask for, whether its provider has a key or not."""
+    return {
+        f"{provider}/{name}"
+        for provider, names in (
+            ("mock", MockProvider.models),
+            ("gemini", catalog.gemini.models),
+            ("groq", catalog.groq.models),
+        )
+        for name in names
+    }
 
 
 def load_catalog() -> Catalog:

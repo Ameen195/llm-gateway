@@ -194,6 +194,51 @@ async def test_two_runs_next_to_each_other(gateway: Gateway) -> None:
     assert found["old_messages"] == [{"role": "user", "content": "Greet {{input}}"}]
 
 
+async def test_the_list_says_the_same_as_the_report(gateway: Gateway) -> None:
+    """They are added up in different ways: the list in one query, and the report in Python."""
+    await two_runs(gateway)
+    unknown = {"type": "contains", "value": "Hello"}
+    prompts = [await add_prompt(gateway, model) for model in ("gemini/unpriced", "gemini/400")]
+    dataset = await add_dataset(gateway, unknown, unknown)
+    for prompt in prompts:
+        run = await api(
+            gateway, "POST", "/runs", {"prompt": prompt, "dataset": dataset}, expect=201
+        )
+        await until(gateway, run["id"], "finished")
+    rubric = 'The answer must say "hello".'
+    labelled = [
+        {"name": str(n), "input": "Hi", "answer": answer, "rubric": rubric, "label": label}
+        for n, (answer, label) in enumerate([("Hello", True), ("Bye", False), ("Bye", True)])
+    ]
+    judged = await api(gateway, "POST", "/datasets", {"name": "judged", "labelled": labelled})
+    options = {"dataset": {"name": "judged", "version": judged["version"]}, "judge": "mock/judge"}
+    run = await api(gateway, "POST", "/runs", options, expect=201)
+    await until(gateway, run["id"], "finished")
+
+    runs = await get(gateway, "/evals/runs")
+    assert len(runs) == 5
+    seen = set()
+    for shown in runs:
+        report = await api(gateway, "GET", f"/runs/{shown['id']}")
+        for name in ("status", "cases", "finished_cases", "errors", "interrupted_calls"):
+            assert shown[name] == report[name], name
+        assert shown["median_latency_ms"] == report["median_latency_ms"]
+        assert (shown["cost_usd"] is None) == (report["cost_usd"] is None)
+        assert Decimal(shown["cost_usd"] or 0) == Decimal(report["cost_usd"] or 0)
+        score = report["score"]
+        assert shown["score"] == (
+            score
+            and {
+                "passed": score["count"],
+                **{name: score[name] for name in ("total", "low", "high")},
+            }
+        )
+        agreement = report["agreement"]
+        assert shown["agreed"] == (agreement and agreement["agreed"]["count"])
+        seen.add((shown["score"] is None, shown["agreed"], shown["cost_usd"] is None))
+    assert {(True, 2, False), (False, None, True), (True, None, False)} <= seen
+
+
 async def test_what_got_worse_comes_first(gateway: Gateway) -> None:
     old, new = await two_runs(gateway)
     # Only the last case got worse, and the first one got better.

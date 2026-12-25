@@ -6,15 +6,10 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
-from fastapi import FastAPI
 from sqlalchemy import text
 
-from app.admin import requests as admin_requests
 from app.admin.requests import RequestDetail
-from app.api import admin
-from app.api.errors import add_error_handlers
 from app.describe_admin_api import describe
 from tests.conftest import Gateway, running_gateway
 from tests.test_request_logging import ask, send
@@ -29,21 +24,7 @@ async def gateway(private_database: str) -> AsyncIterator[Gateway]:
 
 
 async def get(gateway: Gateway, path: str, expect: int = 200, **query: Any) -> Any:
-    """Ask the admin API on its own, because the gateway does not have it yet."""
-    app = FastAPI()
-    app.include_router(admin.router)
-    add_error_handlers(app)
-    app.state.engine = gateway.app.state.engine
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get(f"/admin{path}", params=query)
-    assert response.status_code == expect, response.text
-    return response.json()
-
-
-async def test_nobody_can_reach_it_before_there_is_a_login(gateway: Gateway) -> None:
-    async with gateway.http() as client:
-        assert (await client.get("/admin/requests")).status_code == 404
+    return await gateway.admin("GET", path, expect=expect, **query)
 
 
 async def test_a_request_with_every_call_made_for_it(gateway: Gateway) -> None:
@@ -80,21 +61,18 @@ async def test_saved_text_comes_back_unchanged(gateway: Gateway) -> None:
     assert "<script>alert(1)</script>" in detail["text"]["reply"]
 
 
-async def test_pages_have_every_request_once(
-    gateway: Gateway, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(admin_requests, "PAGE_SIZE", 3)
+async def test_pages_have_every_request_once(gateway: Gateway) -> None:
     for _ in range(7):
         await send(gateway, ask("gemini/ok"))
     await gateway.logs()
     # The same time for some of them, across the end of a page.
     async with gateway.app.state.engine.begin() as connection:
         await connection.execute(
-            text("UPDATE request_logs SET started_at = date_trunc('day', started_at)")
+            text("UPDATE request_logs SET started_at = date_trunc('hour', started_at)")
         )
     seen, before = [], None
     for expected in (3, 3, 1):
-        page = await get(gateway, "/requests", **({"before": before} if before else {}))
+        page = await get(gateway, "/requests", limit=3, **({"before": before} if before else {}))
         assert len(page["requests"]) == expected
         seen += [request["id"] for request in page["requests"]]
         before = page["next"]
@@ -103,8 +81,42 @@ async def test_pages_have_every_request_once(
     assert seen == sorted(seen, reverse=True)
 
 
+async def test_filters_and_their_counts(gateway: Gateway) -> None:
+    await gateway.fall_back(ok=["groq/ok"])
+    gateway.upstream.plan = {"ok": ["500", "500", "ok"]}
+    await send(gateway, ask("gemini/ok"))
+    await send(gateway, ask("groq/ok"))
+    await send(gateway, ask("gemini/400"))
+    await gateway.logs()
+    engine = gateway.app.state.engine
+    async with engine.begin() as connection:  # The first one was 3 days ago.
+        await connection.execute(
+            text(
+                "UPDATE request_logs SET started_at = started_at - interval '3 days'"
+                " WHERE requested_model = 'gemini/ok'"
+            )
+        )
+    [name] = (await get(gateway, "/requests"))["projects"]
+
+    week = await get(gateway, "/requests", days=7)
+    assert week["kinds"] == {"fallback": 1, "direct": 1, "failed": 1}
+    assert len(week["requests"]) == 3
+    day = await get(gateway, "/requests", days=1)
+    assert day["kinds"] == {"direct": 1, "failed": 1}
+
+    # The counts stay, so that the other filters can still be seen.
+    failed = await get(gateway, "/requests", days=7, kind="failed", project=name)
+    assert [r["requested_model"] for r in failed["requests"]] == ["gemini/400"]
+    assert failed["kinds"] == week["kinds"]
+    other = await get(gateway, "/requests", days=7, project="no-such-project")
+    assert (other["requests"], other["kinds"], other["projects"]) == ([], {}, [name])
+    await get(gateway, "/requests", expect=400, kind="nonsense")
+    await get(gateway, "/requests", expect=400, days=5)
+
+
 async def test_what_does_not_exist(gateway: Gateway) -> None:
-    assert (await get(gateway, "/requests")) == {"requests": [], "next": None}
+    empty = await get(gateway, "/requests")
+    assert (empty["requests"], empty["next"], empty["kinds"]) == ([], None, {})
     await get(gateway, f"/requests/{uuid.uuid4()}", expect=404)
     for before in ("nonsense", "2026-01-01_x", f"2026-01-01T00:00:00_{uuid.uuid4()}"):
         await get(gateway, "/requests", expect=400, before=before)

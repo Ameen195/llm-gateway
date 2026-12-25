@@ -4,6 +4,57 @@
  */
 
 export interface paths {
+    "/admin/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Log In */
+        post: operations["log_in_admin_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Log Out */
+        post: operations["log_out_admin_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Session */
+        get: operations["read_session_admin_session_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/overview": {
         parameters: {
             query?: never;
@@ -72,6 +123,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Models
+         * @description What fallbacks can be made of.
+         */
+        get: operations["list_models_admin_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/evals/runs": {
         parameters: {
             query?: never;
@@ -100,6 +171,74 @@ export interface paths {
         get: operations["compare_runs_admin_evals_compare_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/projects/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Project */
+        patch: operations["update_project_admin_projects__name__patch"];
+        trace?: never;
+    };
+    "/admin/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Key */
+        post: operations["add_key_admin_keys_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/keys/{prefix}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Key */
+        patch: operations["update_key_admin_keys__prefix__patch"];
+        trace?: never;
+    };
+    "/admin/keys/{prefix}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke One Key */
+        post: operations["revoke_one_key_admin_keys__prefix__revoke_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -193,6 +332,19 @@ export interface components {
             /** Cases */
             cases: components["schemas"]["ComparedCase"][];
         };
+        /** Confirmation */
+        Confirmation: {
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed: boolean;
+        };
+        /** CreatedKey */
+        CreatedKey: {
+            /** Key */
+            key: string;
+        };
         /** @enum {integer} */
         Days: 1 | 7 | 30;
         /** FallbackChain */
@@ -206,6 +358,19 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** KeyChange */
+        KeyChange: {
+            /**
+             * Requests Per Minute
+             * @default 60
+             */
+            requests_per_minute: number;
+            /**
+             * Evals
+             * @default false
+             */
+            evals: boolean;
         };
         /**
          * KeySettings
@@ -225,15 +390,37 @@ export interface components {
             requests_per_minute: number;
             /** Evals */
             evals: boolean;
+            /** Recent Requests */
+            recent_requests: number;
         };
         /** @enum {string} */
         Kind: "direct" | "fallback" | "retry" | "cached" | "failed" | "cancelled";
+        /** Login */
+        Login: {
+            /** Password */
+            password: string;
+        };
         /** Message */
         Message: {
             /** Role */
             role: string;
             /** Content */
             content: string;
+        };
+        /** NewKey */
+        NewKey: {
+            /** Project */
+            project: string;
+            /**
+             * Requests Per Minute
+             * @default 60
+             */
+            requests_per_minute: number;
+            /**
+             * Evals
+             * @default false
+             */
+            evals: boolean;
         };
         /** Overview */
         Overview: {
@@ -260,6 +447,28 @@ export interface components {
             bars: components["schemas"]["Bar"][];
             /** Projects */
             projects: components["schemas"]["ProjectUse"][];
+        };
+        /** ProjectChange */
+        ProjectChange: {
+            /** Monthly Budget Usd */
+            monthly_budget_usd?: number | string | null;
+            /**
+             * Fallbacks
+             * @default []
+             */
+            fallbacks: components["schemas"]["FallbackChain"][];
+            /** Cache Hours */
+            cache_hours?: number | null;
+            /**
+             * Saves Text
+             * @default false
+             */
+            saves_text: boolean;
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed: boolean;
         };
         /** ProjectSettings */
         ProjectSettings: {
@@ -361,6 +570,12 @@ export interface components {
             requests: components["schemas"]["RequestSummary"][];
             /** Next */
             next: string | null;
+            /** Kinds */
+            kinds: {
+                [key: string]: number;
+            } | null;
+            /** Projects */
+            projects: string[] | null;
         };
         /** RequestSummary */
         RequestSummary: {
@@ -449,11 +664,18 @@ export interface components {
             dataset: string;
             /** Dataset Version */
             dataset_version: number;
-            /** Status */
-            status: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "waiting" | "stopped" | "finished";
             /** Cases */
             cases: number;
+            /** Finished Cases */
+            finished_cases: number;
             score: components["schemas"]["Score"] | null;
+            /** Agreed */
+            agreed: number | null;
             /** Errors */
             errors: number;
             /** Cost Usd */
@@ -481,6 +703,14 @@ export interface components {
             /** High */
             high: number;
         };
+        /** Session */
+        Session: {
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -503,6 +733,77 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    log_in_admin_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Login"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    log_out_admin_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_session_admin_session_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+        };
+    };
     read_overview_admin_overview_get: {
         parameters: {
             query?: {
@@ -537,7 +838,11 @@ export interface operations {
     list_requests_admin_requests_get: {
         parameters: {
             query?: {
+                days?: components["schemas"]["Days"];
+                kind?: components["schemas"]["Kind"] | null;
+                project?: string | null;
                 before?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -616,6 +921,26 @@ export interface operations {
             };
         };
     };
+    list_models_admin_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
     list_runs_admin_evals_runs_get: {
         parameters: {
             query?: never;
@@ -656,6 +981,138 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Comparison"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_project_admin_projects__name__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_key_admin_keys_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedKey"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_key_admin_keys__prefix__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefix: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_one_key_admin_keys__prefix__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefix: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

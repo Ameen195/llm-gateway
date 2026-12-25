@@ -1,14 +1,14 @@
 """Projects with their limits, fallbacks and keys."""
 
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.admin.shown import Shown
-from app.models import ApiKey, BudgetMonth, Project
+from app.models import ApiKey, BudgetMonth, Project, RequestLog
 from app.services.budget import month_of
 
 
@@ -20,6 +20,8 @@ class KeySettings(Shown):
     revoked_at: datetime | None
     requests_per_minute: int
     evals: bool
+    # In the last 24 hours.
+    recent_requests: int
 
 
 class FallbackChain(Shown):
@@ -65,6 +67,12 @@ async def load_projects(engine: AsyncEngine, now: datetime) -> list[ProjectSetti
             .order_by(Project.name)
         )
         found = projects.all()
+        recent = (
+            select(RequestLog.api_key_id, func.count().label("requests"))
+            .where(RequestLog.started_at > now - timedelta(days=1))
+            .group_by(RequestLog.api_key_id)
+            .subquery()
+        )
         rows = await connection.execute(
             select(
                 ApiKey.project_id,
@@ -73,7 +81,10 @@ async def load_projects(engine: AsyncEngine, now: datetime) -> list[ProjectSetti
                 ApiKey.revoked_at,
                 ApiKey.requests_per_minute,
                 ApiKey.evals,
-            ).order_by(ApiKey.revoked_at.is_not(None), ApiKey.created_at.desc(), ApiKey.id.desc())
+                func.coalesce(recent.c.requests, 0).label("recent_requests"),
+            )
+            .outerjoin(recent, recent.c.api_key_id == ApiKey.id)
+            .order_by(ApiKey.revoked_at.is_not(None), ApiKey.created_at.desc(), ApiKey.id.desc())
         )
         keys: dict[int, list[KeySettings]] = defaultdict(list)
         for row in rows:

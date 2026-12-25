@@ -6,14 +6,16 @@ The frontend's types are generated from the models here, and CI fails if they no
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, select, tuple_
+from sqlalchemy import ColumnElement, func, literal_column, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app.admin.overview import KIND, Kind
 from app.admin.shown import Shown
 from app.models import ApiKey, Project, RequestAttempt, RequestLog, RequestText
 
@@ -74,24 +76,65 @@ class RequestPage(Shown):
     requests: list[RequestSummary]
     # Send this as `before` to get the next, older page. Null on the last one.
     next: str | None
+    # How many there are of each kind, whichever kind is shown. Null except on the first page.
+    kinds: dict[Kind, int] | None
+    # All projects, to choose from. Null except on the first page.
+    projects: list[str] | None
 
 
-async def load_page(engine: AsyncEngine, before: tuple[datetime, uuid.UUID] | None) -> RequestPage:
+@dataclass(frozen=True)
+class Filters:
+    since: datetime | None = None
+    project: str | None = None
+    kind: Kind | None = None
+
+
+async def load_page(
+    engine: AsyncEngine,
+    before: tuple[datetime, uuid.UUID] | None = None,
+    filters: Filters | None = None,
+    limit: int = PAGE_SIZE,
+) -> RequestPage:
     """The newest requests, or those older than `before`.
 
     Going on from the last row seen stays fast however far back that is. Counting rows to skip
     would get slower with every page.
     """
-    conditions = [] if before is None else [tuple_(RequestLog.started_at, RequestLog.id) < before]
+    filters = filters or Filters()
+    wider: list[ColumnElement[bool]] = []
+    if filters.since is not None:
+        wider.append(RequestLog.started_at > filters.since)
+    if filters.project is not None:
+        wider.append(Project.name == filters.project)
+    kind: ColumnElement[str] = literal_column(KIND)
+    conditions = list(wider)
+    if filters.kind is not None:
+        conditions.append(kind == filters.kind)
+    if before is not None:
+        conditions.append(tuple_(RequestLog.started_at, RequestLog.id) < before)
+
+    kinds = projects = None
     async with engine.connect() as connection:
-        rows = await _load(connection, conditions, limit=PAGE_SIZE + 1)
-        attempts = await _load_attempts(connection, [row.id for row in rows[:PAGE_SIZE]])
+        if before is None:
+            counted = await connection.execute(
+                select(kind.label("kind"), func.count().label("requests"))
+                .select_from(RequestLog)
+                .join(Project, Project.id == RequestLog.project_id)
+                .where(*wider)
+                .group_by("kind")
+            )
+            kinds = {row.kind: row.requests for row in counted}
+            projects = list(await connection.scalars(select(Project.name).order_by(Project.name)))
+        rows = await _load(connection, conditions, limit=limit + 1)
+        attempts = await _load_attempts(connection, [row.id for row in rows[:limit]])
     page = [
         RequestSummary(**_fields(row, RequestSummary), attempts=attempts[row.id])
-        for row in rows[:PAGE_SIZE]
+        for row in rows[:limit]
     ]
-    more = len(rows) > PAGE_SIZE
-    return RequestPage(requests=page, next=cursor(page[-1]) if more else None)
+    more = len(rows) > limit
+    return RequestPage(
+        requests=page, next=cursor(page[-1]) if more else None, kinds=kinds, projects=projects
+    )
 
 
 async def load_request(engine: AsyncEngine, request_id: uuid.UUID) -> RequestDetail | None:

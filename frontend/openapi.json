@@ -5,6 +5,82 @@
     "version": "1"
   },
   "paths": {
+    "/admin/login": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Log In",
+        "operationId": "log_in_admin_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/logout": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Log Out",
+        "operationId": "log_out_admin_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/admin/session": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read Session",
+        "operationId": "read_session_admin_session_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/overview": {
       "get": {
         "tags": [
@@ -56,6 +132,48 @@
         "operationId": "list_requests_admin_requests_get",
         "parameters": [
           {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Days",
+              "default": 30
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Kind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          },
+          {
             "name": "before",
             "in": "query",
             "required": false,
@@ -70,6 +188,18 @@
                 }
               ],
               "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
             }
           }
         ],
@@ -165,6 +295,32 @@
         }
       }
     },
+    "/admin/models": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Models",
+        "description": "What fallbacks can be made of.",
+        "operationId": "list_models_admin_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "title": "Response List Models Admin Models Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/evals/runs": {
       "get": {
         "tags": [
@@ -229,6 +385,182 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/projects/{name}": {
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Update Project",
+        "operationId": "update_project_admin_projects__name__patch",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/keys": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add Key",
+        "operationId": "add_key_admin_keys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedKey"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/keys/{prefix}": {
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Update Key",
+        "operationId": "update_key_admin_keys__prefix__patch",
+        "parameters": [
+          {
+            "name": "prefix",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Prefix"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/keys/{prefix}/revoke": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Revoke One Key",
+        "operationId": "revoke_one_key_admin_keys__prefix__revoke_post",
+        "parameters": [
+          {
+            "name": "prefix",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Prefix"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -494,6 +826,32 @@
         ],
         "title": "Comparison"
       },
+      "Confirmation": {
+        "properties": {
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Confirmation"
+      },
+      "CreatedKey": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "CreatedKey"
+      },
       "Days": {
         "type": "integer",
         "enum": [
@@ -537,6 +895,25 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "KeyChange": {
+        "properties": {
+          "requests_per_minute": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Requests Per Minute",
+            "default": 60
+          },
+          "evals": {
+            "type": "boolean",
+            "title": "Evals",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "KeyChange"
+      },
       "KeySettings": {
         "properties": {
           "prefix": {
@@ -567,6 +944,10 @@
           "evals": {
             "type": "boolean",
             "title": "Evals"
+          },
+          "recent_requests": {
+            "type": "integer",
+            "title": "Recent Requests"
           }
         },
         "additionalProperties": false,
@@ -576,7 +957,8 @@
           "created_at",
           "revoked_at",
           "requests_per_minute",
-          "evals"
+          "evals",
+          "recent_requests"
         ],
         "title": "KeySettings",
         "description": "Never the key itself. Only its hash is stored, and that is not shown either."
@@ -591,6 +973,21 @@
           "failed",
           "cancelled"
         ]
+      },
+      "Login": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Password"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "Login"
       },
       "Message": {
         "properties": {
@@ -610,6 +1007,33 @@
           "content"
         ],
         "title": "Message"
+      },
+      "NewKey": {
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[^\\x00-\\x1f\\x7f]{1,100}$",
+            "title": "Project"
+          },
+          "requests_per_minute": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Requests Per Minute",
+            "default": 60
+          },
+          "evals": {
+            "type": "boolean",
+            "title": "Evals",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project"
+        ],
+        "title": "NewKey"
       },
       "Overview": {
         "properties": {
@@ -715,6 +1139,61 @@
           "projects"
         ],
         "title": "Overview"
+      },
+      "ProjectChange": {
+        "properties": {
+          "monthly_budget_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 1000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Budget Usd"
+          },
+          "fallbacks": {
+            "items": {
+              "$ref": "#/components/schemas/FallbackChain"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Fallbacks",
+            "default": []
+          },
+          "cache_hours": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 168.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Hours"
+          },
+          "saves_text": {
+            "type": "boolean",
+            "title": "Saves Text",
+            "default": false
+          },
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProjectChange"
       },
       "ProjectSettings": {
         "properties": {
@@ -1031,13 +1510,46 @@
               }
             ],
             "title": "Next"
+          },
+          "kinds": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "propertyNames": {
+                  "$ref": "#/components/schemas/Kind"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kinds"
+          },
+          "projects": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projects"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "requests",
-          "next"
+          "next",
+          "kinds",
+          "projects"
         ],
         "title": "RequestPage"
       },
@@ -1310,11 +1822,21 @@
           },
           "status": {
             "type": "string",
+            "enum": [
+              "running",
+              "waiting",
+              "stopped",
+              "finished"
+            ],
             "title": "Status"
           },
           "cases": {
             "type": "integer",
             "title": "Cases"
+          },
+          "finished_cases": {
+            "type": "integer",
+            "title": "Finished Cases"
           },
           "score": {
             "anyOf": [
@@ -1325,6 +1847,17 @@
                 "type": "null"
               }
             ]
+          },
+          "agreed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreed"
           },
           "errors": {
             "type": "integer",
@@ -1378,7 +1911,9 @@
           "dataset_version",
           "status",
           "cases",
+          "finished_cases",
           "score",
+          "agreed",
           "errors",
           "cost_usd",
           "interrupted_calls",
@@ -1433,6 +1968,21 @@
           "high"
         ],
         "title": "Score"
+      },
+      "Session": {
+        "properties": {
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ends_at"
+        ],
+        "title": "Session"
       },
       "ValidationError": {
         "properties": {

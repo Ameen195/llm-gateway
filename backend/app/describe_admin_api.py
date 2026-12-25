@@ -13,6 +13,7 @@ from app.api import admin
 
 def describe() -> str:
     app = FastAPI(title="LLM Gateway admin API", version="1")
+    app.include_router(admin.public)
     app.include_router(admin.router)
     return json.dumps(app.openapi(), indent=2) + "\n"
 

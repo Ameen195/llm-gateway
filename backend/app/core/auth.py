@@ -46,7 +46,9 @@ def _hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-async def create_key(engine: AsyncEngine, project_name: str, *, evals: bool = False) -> str:
+async def create_key(
+    engine: AsyncEngine, project_name: str, *, evals: bool = False, per_minute: int | None = None
+) -> str:
     """Create a key, and its project if needed. This is the only time the key is available."""
     key = f"gw_{secrets.token_urlsafe(32)}"
     async with engine.begin() as connection:
@@ -58,6 +60,7 @@ async def create_key(engine: AsyncEngine, project_name: str, *, evals: bool = Fa
                 key_hash=_hash(key),
                 prefix=key[:_PREFIX_LENGTH],
                 evals=evals,
+                **({} if per_minute is None else {"requests_per_minute": per_minute}),
             )
         )
     return key
@@ -128,6 +131,20 @@ async def set_fallbacks(
             .values(fallbacks={model: chain for model, chain in merged.items() if chain})
         )
         return True
+
+
+async def replace_fallbacks(
+    engine: AsyncEngine, project_name: str, chains: Mapping[str, Sequence[str]]
+) -> bool:
+    """Set all fallbacks of a project at once. Models that are left out have none."""
+    async with engine.begin() as connection:
+        result = await connection.execute(
+            update(Project)
+            .where(Project.name == project_name)
+            .values(fallbacks={model: list(chain) for model, chain in chains.items() if chain})
+            .returning(Project.id)
+        )
+        return result.first() is not None
 
 
 async def set_cache(engine: AsyncEngine, project_name: str, ttl_seconds: int | None) -> bool:

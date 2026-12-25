@@ -2,7 +2,9 @@
 
 import argparse
 import asyncio
+import getpass
 import sys
+import warnings
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -20,8 +22,10 @@ from app.core.auth import (
 )
 from app.core.config import Settings
 from app.core.database import create_engine
-from app.providers.catalog import load_catalog
-from app.providers.mock import MockProvider
+from app.core.login_guard import PREFIX as LOGIN_PREFIX
+from app.core.passwords import LONGEST, SHORTEST, env_line, hash_password
+from app.core.redis import create_redis
+from app.providers.catalog import known_models, load_catalog
 from app.services.budget import budget_status, old_reservations, set_budget
 from app.services.pricing import PriceConflictError, load_price_file, sync_prices
 
@@ -92,10 +96,7 @@ async def _rate_limit(engine: AsyncEngine, prefix: str, per_minute: int) -> int:
 
 
 async def _fallback(engine: AsyncEngine, project: str, model: str, chain: list[str]) -> int:
-    catalog = load_catalog()
-    known = {f"mock/{name}" for name in MockProvider.models}
-    known |= {f"gemini/{name}" for name in catalog.gemini.models}
-    known |= {f"groq/{name}" for name in catalog.groq.models}
+    known = known_models(load_catalog())
     unknown = [name for name in (model, *chain) if name not in known]
     if unknown:
         print(f"Unknown model: {', '.join(unknown)}", file=sys.stderr)
@@ -138,6 +139,48 @@ async def _reservations(engine: AsyncEngine, project: str, minutes: int, release
     action = "released" if release else "found, use --release to stop counting them"
     print(f"{len(rows)} older than {minutes} minutes, ${total:.6f}: {action}", file=sys.stderr)
     return await _show_budget(engine, project)
+
+
+def _hash_password() -> int:
+    """Never takes the password as an argument: those are saved in the shell's history."""
+    try:
+        with warnings.catch_warnings():
+            # getpass only warns when it cannot hide the typing. Then rather do not ask at all.
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            password = getpass.getpass("New admin password (typing stays hidden): ")
+            if not SHORTEST <= len(password) <= LONGEST:
+                print(f"It needs {SHORTEST} to {LONGEST} characters.", file=sys.stderr)
+                return 1
+            if getpass.getpass("The same again: ") != password:
+                print("These were not the same. Nothing was made.", file=sys.stderr)
+                return 1
+    except getpass.GetPassWarning, EOFError:
+        print(
+            "The typing cannot be hidden here. Run this in a terminal, and without -T if you use"
+            " docker compose exec.",
+            file=sys.stderr,
+        )
+        return 1
+    print("\nPut this line into .env, with its single quotes:\n", file=sys.stderr)
+    print(env_line(hash_password(password)))
+    print(
+        "\nOn Render, enter only the part between the quotes. Then restart the gateway."
+        "\nA new password ends every session.",
+        file=sys.stderr,
+    )
+    return 0
+
+
+async def _reset_login_limit() -> int:
+    redis = create_redis(Settings())
+    try:
+        keys = [key async for key in redis.scan_iter(match=f"{LOGIN_PREFIX}*")]
+        if keys:
+            await redis.delete(*keys)
+    finally:
+        await redis.aclose()
+    print("Wrong passwords so far are forgotten. You can log in again.", file=sys.stderr)
+    return 0
 
 
 def _dollars(value: str) -> Decimal | None:
@@ -238,8 +281,18 @@ async def main(arguments: list[str]) -> int:
     )
     held.add_argument("--release", action="store_true", help="stop counting them (see RISK)")
     commands.add_parser("sync-prices", help="copy new entries in prices.toml to the database")
+    commands.add_parser(
+        "hash-password",
+        help="choose the dashboard's admin password",
+        description="Asks for a password without showing it, and prints a line for .env.",
+    )
+    commands.add_parser("reset-login-limit", help="allow logins again after too many attempts")
     options = parser.parse_args(arguments)
 
+    if options.command == "hash-password":
+        return _hash_password()
+    if options.command == "reset-login-limit":
+        return await _reset_login_limit()
     engine = create_engine(Settings())
     try:
         if options.command == "create-key":

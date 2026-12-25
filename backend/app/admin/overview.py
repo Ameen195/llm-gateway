@@ -16,10 +16,10 @@ type Kind = Literal["direct", "fallback", "retry", "cached", "failed", "cancelle
 _BARS: dict[int, int] = {1: 24, 7: 7, 30: 30}
 
 # Every request is exactly one of these. The frontend's `kindOf` says the same about one request.
-_KIND = """
+KIND = """
     CASE
-        WHEN status = 'error' THEN 'failed'
-        WHEN status = 'cancelled' THEN 'cancelled'
+        WHEN request_logs.status = 'error' THEN 'failed'
+        WHEN request_logs.status = 'cancelled' THEN 'cancelled'
         WHEN cache_status IN ('hit', 'joined') THEN 'cached'
         WHEN requested_model <> provider || '/' || provider_model THEN 'fallback'
         WHEN attempts > 1 THEN 'retry'
@@ -44,7 +44,7 @@ _TOTALS = text("""
 _ROUTES = text(f"""
     SELECT CASE WHEN provider IS NOT NULL THEN split_part(requested_model, '/', 1) END AS asked,
            provider AS ended_at,
-           {_KIND} AS kind,
+           {KIND} AS kind,
            count(*) AS requests
     FROM request_logs
     WHERE started_at > :since AND started_at <= :until
@@ -61,8 +61,8 @@ _BUCKETS = text(f"""
                CAST(:last AS integer)
            )::int AS bar,
            count(*) AS requests,
-           count(*) FILTER (WHERE {_KIND} = 'cached') AS cached,
-           count(*) FILTER (WHERE {_KIND} = 'failed') AS failed,
+           count(*) FILTER (WHERE {KIND} = 'cached') AS cached,
+           count(*) FILTER (WHERE {KIND} = 'failed') AS failed,
            coalesce(sum(cost_usd), 0) AS cost_usd
     FROM request_logs
     WHERE started_at > :since AND started_at <= :until
@@ -72,8 +72,8 @@ _BUCKETS = text(f"""
 _PROJECTS = text(f"""
     SELECT projects.name,
            count(*) AS requests,
-           count(*) FILTER (WHERE {_KIND} = 'cached') AS cached,
-           count(*) FILTER (WHERE {_KIND} = 'failed') AS failed,
+           count(*) FILTER (WHERE {KIND} = 'cached') AS cached,
+           count(*) FILTER (WHERE {KIND} = 'failed') AS failed,
            coalesce(sum(cost_usd), 0) AS cost_usd,
            coalesce(sum(saved_usd), 0) AS saved_usd
     FROM request_logs JOIN projects ON projects.id = project_id

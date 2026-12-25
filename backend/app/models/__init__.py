@@ -1,5 +1,6 @@
 """Every table is imported here, so Alembic sees it when comparing models with migrations."""
 
+from app.models.admin_session import AdminSession
 from app.models.api_key import ApiKey
 from app.models.base import Base
 from app.models.budget import BudgetMonth, BudgetReservation
@@ -17,6 +18,7 @@ from app.models.project import Project
 from app.models.request_log import MaintenanceRun, RequestAttempt, RequestLog, RequestText
 
 __all__ = [
+    "AdminSession",
     "ApiKey",
     "Base",
     "BudgetMonth",
