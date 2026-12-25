@@ -50,7 +50,7 @@ test.describe("Overview", () => {
       expect(links.length).toBeGreaterThan(3);
       const totals = new Map<string, number>();
       for (const [href, text] of links) {
-        if (!href!.includes("fallback")) totals.set(href!, (totals.get(href!) ?? 0) + Number(text!.match(/\d+/)![0]));
+        totals.set(href!, (totals.get(href!) ?? 0) + Number(text!.match(/\d+/)![0]));
       }
       for (const [href, total] of totals) {
         await page.goto(href);

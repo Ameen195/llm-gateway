@@ -570,6 +570,25 @@
   max-width: 15rem;
 }
 
+/* What is sent to whom. It stands right above the button, and is the loudest thing after it. */
+.receivers {
+  border-left: 6px solid var(--ink);
+  max-width: 48rem;
+  padding: 0.125rem 0 0.125rem 1.125rem;
+}
+.receivers > p:first-child {
+  font-size: 1.1875rem;
+}
+.receivers ul {
+  display: grid;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+.way,
+.switched-inside {
+  margin-top: 0.75rem;
+}
+
 @media (max-width: 47.99rem) {
   .page-top {
     padding-top: 2rem;

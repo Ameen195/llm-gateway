@@ -214,7 +214,8 @@ function Facts({ request }: { request: Detail }) {
     ["Asked for", request.requested_model],
     ["Answered by", request.status === "ok" ? request.model : "nobody"],
     ["Status", request.http_status],
-    ["Key", `${request.key_prefix}…`],
+    // The playground has none. Its row among the keys is only a name.
+    ["Key", request.key_prefix.startsWith("gw_") ? `${request.key_prefix}…` : "none, sent by the admin"],
     ["Request ID", request.request_id],
   ];
   return (

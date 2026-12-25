@@ -49,6 +49,11 @@ export function ProjectSection({ project, asOf, edit }: { project: Project; asOf
       <div className="project-name">
         <h2 id={id}>{project.name}</h2>
         <p className="text-muted">Created {ago(asOf - Date.parse(project.created_at))}</p>
+        {project.playground && (
+          <p className="mt-2">
+            For your own questions in the <a href="/admin/playground">Playground</a>. No app can use it.
+          </p>
+        )}
         <ul>
           <li>
             {hours === null
@@ -68,7 +73,9 @@ export function ProjectSection({ project, asOf, edit }: { project: Project; asOf
         {edit?.budget}
 
         <h3>If a model fails</h3>
-        {project.fallbacks.length === 0 ? (
+        {project.playground ? (
+          <p className="text-muted">No other one is asked, so your text goes only to the provider that you pick.</p>
+        ) : project.fallbacks.length === 0 ? (
           <p className="text-muted">Nothing else is tried after a second attempt. The app gets an error.</p>
         ) : (
           <ul className="chains">
@@ -92,12 +99,18 @@ export function ProjectSection({ project, asOf, edit }: { project: Project; asOf
         {edit?.fallbacks}
 
         <h3>Keys</h3>
-        <ul className="keys">
-          {project.keys.map((key) => (
-            <KeyRow key={key.prefix} value={key} asOf={asOf} edit={edit?.key(key)} />
-          ))}
-        </ul>
-        {edit?.newKey}
+        {project.playground ? (
+          <p className="text-muted">None. Only the admin login opens it.</p>
+        ) : (
+          <>
+            <ul className="keys">
+              {project.keys.map((key) => (
+                <KeyRow key={key.prefix} value={key} asOf={asOf} edit={edit?.key(key)} />
+              ))}
+            </ul>
+            {edit?.newKey}
+          </>
+        )}
       </div>
     </section>
   );

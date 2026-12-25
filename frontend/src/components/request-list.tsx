@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { addressWith, follow, go, useReady } from "@/lib/browser";
 import { ago, count, duration, exactMoney } from "@/lib/format";
-import { type Kind, kindOf, modelName, type RequestSummary, storyOf } from "@/lib/requests";
+import { isProvider, type Kind, kindOf, modelName, providerOf, type RequestSummary, storyOf } from "@/lib/requests";
 import { KIND_NAMES, SmallRoute, Stop } from "./route";
 
 const PERIODS = [
@@ -18,11 +18,15 @@ export interface Filters {
   days: string;
   kind: Kind | null;
   project: string | null;
+  /** From one provider to another, which can be the same. The Overview links to these. */
+  way: { from: string; to: string } | null;
 }
 
 /** What the address asks for. Anything unknown in it counts as nothing. */
 export function filtersOf(query: URLSearchParams): Filters {
+  const [from, to] = [query.get("from"), query.get("to")];
   return {
+    way: isProvider(from) && isProvider(to) ? { from, to } : null,
     days: PERIODS.find(({ days }) => days === query.get("days"))?.days ?? "1",
     kind: KINDS.find((name) => name === query.get("show")) ?? null,
     project: query.get("project"),
@@ -50,7 +54,7 @@ export function RequestList({
   busy?: boolean;
   onMore: () => void;
 }) {
-  const { days, kind, project } = filtersOf(query);
+  const { days, kind, project, way } = filtersOf(query);
   const ready = useReady();
   const everything = Object.values(kinds).reduce((sum, requests) => sum + requests, 0);
   const total = kind ? (kinds[kind] ?? 0) : everything;
@@ -120,6 +124,17 @@ export function RequestList({
           </li>
         ))}
       </ul>
+
+      {way && (
+        <p className="way">
+          {way.from === way.to
+            ? `Only requests that began and ended with ${providerOf(way.from)}.`
+            : `Only requests that began with ${providerOf(way.from)} and ended with ${providerOf(way.to)}.`}{" "}
+          <a href={addressWith(query, { from: null, to: null })} onClick={follow}>
+            Show the others too
+          </a>
+        </p>
+      )}
 
       <Legend />
 

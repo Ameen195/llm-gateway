@@ -62,10 +62,12 @@ export function SettingsEditor({
   const editorsFor = (project: Project): Editors => {
     const path = `/projects/${encodeURIComponent(project.name)}`;
     const patch = (body: object) => (confirmed: boolean) => ask("PATCH", path, { ...body, confirmed });
+    // The gateway refuses the rest for the playground, so it is not offered.
+    const app = !project.playground;
     return {
       budget: <EditBudget project={project} change={change} patch={patch} />,
-      fallbacks: <EditFallbacks project={project} change={change} patch={patch} />,
-      cache: <EditCache project={project} change={change} patch={patch} />,
+      fallbacks: app && <EditFallbacks project={project} change={change} patch={patch} />,
+      cache: app && <EditCache project={project} change={change} patch={patch} />,
       text: (
         <Now
           label={project.saves_text ? "Stop saving" : "Start saving"}
@@ -73,7 +75,7 @@ export function SettingsEditor({
           act={() =>
             change(
               patch({ saves_text: !project.saves_text }),
-              "Save",
+              "Save questions and answers",
               project.saves_text
                 ? `${project.name} no longer saves text. What is saved goes after 7 days.`
                 : `${project.name} now saves questions and answers for 7 days.`,
@@ -327,7 +329,7 @@ function EditBudget({ project, change, patch }: Editor) {
         const amount = none ? null : String(values.get("amount")).replace(/[$\s]/g, "");
         return change(
           patch({ monthly_budget_usd: amount }),
-          "Lower the budget",
+          amount === null ? "Remove the budget" : "Lower the budget",
           amount === null ? `${project.name} has no limit now.` : `${project.name} may now spend $${amount} a month.`,
         );
       }}
@@ -345,10 +347,12 @@ function EditBudget({ project, change, patch }: Editor) {
           defaultValue={project.monthly_budget_usd === null ? "" : String(Number(project.monthly_budget_usd))}
         />
       </label>
-      <label className="tick">
-        <input type="checkbox" checked={none} onChange={(event) => setNone(event.target.checked)} />
-        No limit
-      </label>
+      {!project.playground && (
+        <label className="tick">
+          <input type="checkbox" checked={none} onChange={(event) => setNone(event.target.checked)} />
+          No limit
+        </label>
+      )}
     </Edit>
   );
 }

@@ -49,10 +49,14 @@ export function LiveRequests() {
 }
 
 function ListNow({ query }: { query: URLSearchParams }) {
-  const { days, kind, project } = filtersOf(query);
+  const { days, kind, project, way } = filtersOf(query);
   const wanted = new URLSearchParams({ days });
   if (kind) wanted.set("kind", kind);
   if (project) wanted.set("project", project);
+  if (way) {
+    wanted.set("asked", way.from);
+    wanted.set("ended_at", way.to);
+  }
   // Hidden while one request is open. If that is how the page was opened, it is not loaded yet.
   const shown = query.get("request") === null;
   const [needed, setNeeded] = useState(shown);

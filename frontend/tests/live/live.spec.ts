@@ -93,6 +93,29 @@ test("Overview adds up what the apps sent, and leads to it", async ({ page }) =>
   await expect(page.locator("tbody tr")).toHaveCount(2);
 });
 
+test("Overview says when a model was replaced by another one of the same provider", async ({ page }) => {
+  // The mock is one provider, so every fallback here stays on its line and the map cannot show it.
+  const { send, name } = await newProject([{ fallbacks: [{ model: "mock/error", then: ["mock/fake-price"] }] }]);
+  for (const model of ["mock/echo", "mock/error"]) expect(await send(model)).toBe(200);
+  await logged(name, 2);
+  await logIn(page);
+  const note = page.locator(".switched-inside");
+  await expect(note).toHaveText(
+    /^[\d,]+ switched to another model of Mock when the first one failed\. That is no change of line here/,
+  );
+  await note.getByRole("link", { name: /^[\d,]+ switched to another model$/ }).click();
+  await expect(page).toHaveURL("/admin/requests?days=1&show=fallback&from=mock&to=mock");
+  await expect(page.getByText("Only requests that began and ended with Mock.")).toBeVisible();
+
+  // Only this test's own requests, because others are running at the same time.
+  await page.getByLabel("Project").selectOption(name);
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.locator(".cell-story a")).toHaveText(/^error (failed|was skipped), so fake-price answered$/);
+  await expect(page.locator(".kind[aria-current] .kind-count")).toHaveText("1");
+  await page.getByRole("link", { name: "Show the others too" }).click();
+  await expect(page).toHaveURL(`/admin/requests?days=1&show=fallback&project=${name}`);
+});
+
 test("nothing reloads by itself, because that would keep the database awake", async ({ page }) => {
   await logIn(page);
   const asked = questionsOf(page);
@@ -220,10 +243,54 @@ test.describe("Settings", () => {
 
     // Raising it is harmless, so nothing is asked.
     await project.getByRole("button", { name: `Change the budget of ${name}` }).click();
+    await project.getByLabel("Dollars a month").fill("7");
+    await project.getByRole("button", { name: "Save" }).click();
+    await expect(project.getByText(/of \$7\.00 spent this month/)).toBeVisible();
+    expect(await send("mock/fake-price", "Hello", { max_tokens: 10 })).toBe(200);
+  });
+
+  test("removing a budget has to be confirmed", async ({ page }) => {
+    const { name } = await newProject([{ monthly_budget_usd: "5" }]);
+    await logIn(page, "/admin/settings");
+    const project = sectionOf(page, name);
+    await project.getByRole("button", { name: `Change the budget of ${name}` }).click();
     await project.getByLabel("No limit").check();
     await project.getByRole("button", { name: "Save" }).click();
+    const dialog = page.getByRole("dialog", { name: "Remove the budget?" });
+    await expect(dialog).toContainText(`${name} may spend $5 a month now, and has spent $0.000000 of it.`);
+    await expect(dialog).toContainText("Without a budget its spending has no limit");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await project.getByRole("button", { name: "Cancel" }).click();
+    await expect(project.getByText(/of \$5\.00 spent this month/)).toBeVisible();
+
+    await project.getByRole("button", { name: `Change the budget of ${name}` }).click();
+    await project.getByLabel("No limit").check();
+    await project.getByRole("button", { name: "Save" }).click();
+    await dialog.getByRole("button", { name: "Remove the budget" }).click();
     await expect(project.getByText("There is no limit.")).toBeVisible();
-    expect(await send("mock/fake-price", "Hello", { max_tokens: 10 })).toBe(200);
+  });
+
+  test("saving questions and answers has to be confirmed", async ({ page }) => {
+    const { name } = await newProject();
+    await logIn(page, "/admin/settings");
+    const project = sectionOf(page, name);
+    const start = project.getByRole("button", { name: `Start saving questions and answers of ${name}` });
+    await start.click();
+    const dialog = page.getByRole("dialog", { name: "Save questions and answers?" });
+    await expect(dialog).toContainText(`the gateway stores what ${name} sends to a model`);
+    await expect(dialog).toContainText("can include private data of your users");
+    await expect(dialog).toContainText("deleted after 7 days");
+    await page.keyboard.press("Enter"); // Cancel has the focus.
+    await expect(dialog).toHaveCount(0);
+    await expect(start).toBeFocused();
+    await expect(project.getByText("Does not save questions or answers")).toBeVisible();
+
+    await start.click();
+    await dialog.getByRole("button", { name: "Save questions and answers" }).click();
+    await expect(project.getByText("Saves questions and answers for 7 days")).toBeVisible();
+    // Turning it off is always safe.
+    await project.getByRole("button", { name: `Stop saving questions and answers of ${name}` }).click();
+    await expect(project.getByText("Does not save questions or answers")).toBeVisible();
   });
 
   test("revoking a key has to be confirmed", async ({ page }) => {
@@ -303,9 +370,6 @@ test.describe("Settings", () => {
     await project.getByRole("button", { name: "Save" }).click();
     await expect(project.getByText("Reuses answers for 5 hours")).toBeVisible();
 
-    await project.getByRole("button", { name: `Start saving questions and answers of ${name}` }).click();
-    await expect(project.getByText("Saves questions and answers for 7 days")).toBeVisible();
-
     await project.getByRole("button", { name: `Allow evaluations with ${prefix}` }).click();
     await expect(project.getByText("6,000 requests a minute, may run evaluations")).toBeVisible();
     await project.getByRole("button", { name: `Change limit of ${prefix}` }).click();
@@ -342,6 +406,7 @@ for (const [name, address] of Object.entries({
   Requests: "/admin/requests?days=30",
   Evaluations: "/admin/evaluations",
   Settings: "/admin/settings",
+  Playground: "/admin/playground",
 })) {
   test(`${name}: accessible, and never wider than the screen`, async ({ page }) => {
     test.slow();
@@ -353,6 +418,12 @@ for (const [name, address] of Object.entries({
     if (name === "Settings") {
       await page.getByRole("button", { name: `Change the budget of ${project}` }).click();
       await page.getByRole("button", { name: `Create a key for ${project}` }).click();
+    }
+    if (name === "Playground") {
+      await page.getByLabel("Your message").fill("word ".repeat(60));
+      await page.getByLabel("Second model").selectOption("mock/rate-limit");
+      await page.getByRole("button", { name: "Send to both" }).click();
+      await expect(page.getByRole("link", { name: "Open it in Requests" })).toHaveCount(2);
     }
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     if (name === "Evaluations") await expect(page.locator(".two-lines").first()).toBeVisible();

@@ -12,6 +12,9 @@ export type Line = "gemini" | "groq" | "mock" | "backup" | "other";
 
 const PROVIDERS: Record<string, string> = { gemini: "Gemini", groq: "Groq", mock: "Mock" };
 
+/** Whether the gateway knows a provider with this name, for example from an address. */
+export const isProvider = (name: string | null): name is string => name !== null && Object.hasOwn(PROVIDERS, name);
+
 export function lineOf(model: string): Line {
   const provider = model.split("/", 1)[0];
   return provider === "gemini" || provider === "groq" || provider === "mock" ? provider : "other";
@@ -53,10 +56,9 @@ export function storyOf(request: RequestSummary): string {
       return names.length > 1 ? `${names.join(" and ")} both failed` : problem(last.error_code, names[0]!);
     }
     case "fallback": {
-      const answered = providerOf(last!.model);
-      return first!.status === "skipped"
-        ? `${providerOf(first!.model)} was skipped, so ${answered} answered`
-        : `${providerOf(first!.model)} failed, so ${answered} answered`;
+      // Within one provider, its name alone would say "Gemini failed, so Gemini answered".
+      const nameOf = lineOf(first!.model) === lineOf(last!.model) ? modelName : providerOf;
+      return `${nameOf(first!.model)} ${first!.status === "skipped" ? "was skipped" : "failed"}, so ${nameOf(last!.model)} answered`;
     }
     case "retry":
       return `${providerOf(last!.model)} answered on the ${attempts.length === 2 ? "second" : "third"} try`;

@@ -165,7 +165,7 @@ function Drawing({ shape, network, days, apps }: { shape: Shape; network: Networ
     }
 
     let leaving = top + thick(lane.asked);
-    for (const { to, requests } of lane.left) {
+    for (const { to, provider, requests } of lane.left) {
       const target = network.lanes.findIndex(({ name }) => name === to);
       const other = network.lanes[target]!;
       const from = leaving - thick(requests) / 2;
@@ -188,7 +188,8 @@ function Drawing({ shape, network, days, apps }: { shape: Shape; network: Networ
       stops.push(
         <g key={`${lane.name}-${to}`}>
           <Cross {...change} />
-          <a href={link("fallback")}>
+          {/* Not only fallbacks: the other provider can fail as well. */}
+          <a href={`${base}/requests?days=${days}&from=${lane.provider}&to=${provider}`}>
             <text className="map-note" {...label}>
               {down ? (
                 `${short(requests)} switched`
@@ -255,7 +256,7 @@ function Drawing({ shape, network, days, apps }: { shape: Shape; network: Networ
       {drawn}
       <Pill shape={shape} along={shape.start} across={shape.trunk} width={width} open />
       <text className="map-number" x={down ? origin.x : origin.x - 12} y={down ? 26 : shape.trunk - width / 2 - 46} textAnchor={down ? "middle" : "start"}>
-        {count(network.total)} requests
+        {count(network.total)} {network.total === 1 ? "request" : "requests"}
       </text>
       <text className="map-note" x={down ? origin.x : origin.x - 12} y={down ? 51 : shape.trunk - width / 2 - 23} textAnchor={down ? "middle" : "start"}>
         from {apps} {apps === 1 ? "app" : "apps"}

@@ -26,8 +26,6 @@ export function Header({
   live?: { loaded: Loaded | null; logOut: (() => Promise<void>) | null };
 }) {
   const base = useBase();
-  // The playground with real models comes later.
-  const pages = live ? PAGES.filter(({ name }) => name !== "Playground") : PAGES;
   return (
     <header>
       <a className="skip-link" href="#content">
@@ -52,7 +50,7 @@ export function Header({
         </a>
         <nav aria-label="Pages">
           <ul>
-            {pages.map(({ name, href }) => (
+            {PAGES.map(({ name, href }) => (
               <li key={name}>
                 <a className="tab" href={base && href === "/" ? base : `${base}${href}`} aria-current={name === current ? "page" : undefined}>
                   {name}

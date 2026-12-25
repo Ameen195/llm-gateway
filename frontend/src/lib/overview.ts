@@ -6,12 +6,16 @@ export type Bar = components["schemas"]["Bar"];
 
 /** One provider's line: who came here first, who arrived from another line, and how it ended. */
 export interface Lane {
+  /** As in the names of its models: "gemini". */
+  provider: string;
   line: Line;
   name: string;
   /** Requests that asked for this provider and were not answered from the cache. */
   asked: number;
   /** Of those, the ones that went on to another provider. */
-  left: { to: string; requests: number }[];
+  left: { to: string; provider: string; requests: number }[];
+  /** Answered by another model of the same provider. The map cannot show that, so words have to. */
+  switchedInside: number;
   /** Requests that came from another provider. */
   arrived: number;
   answered: number;
@@ -37,6 +41,7 @@ export function networkOf({ requests, routes }: Overview): Network {
   const lanes = names.map((name): Lane => {
     const here = (kinds: string[]) => sum((r) => r.ended_at === name && kinds.includes(r.kind));
     return {
+      provider: name,
       line: lineOf(`${name}/`),
       name: providerOf(`${name}/`),
       asked: sum((r) => r.asked === name && r.kind !== "cached"),
@@ -44,9 +49,11 @@ export function networkOf({ requests, routes }: Overview): Network {
         .filter((other) => other !== name)
         .map((to) => ({
           to: providerOf(`${to}/`),
+          provider: to,
           requests: sum((r) => r.asked === name && r.ended_at === to && r.kind !== "cached"),
         }))
         .filter((other) => other.requests > 0),
+      switchedInside: sum((r) => r.asked === name && r.ended_at === name && r.kind === "fallback"),
       arrived: sum((r) => r.asked !== name && r.ended_at === name && r.kind !== "cached"),
       answered: here(["direct", "retry", "fallback"]),
       failed: here(["failed"]),

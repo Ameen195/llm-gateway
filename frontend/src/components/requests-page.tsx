@@ -34,17 +34,21 @@ export function RequestsPage() {
 
 /** Does what the gateway does for live data: filters, counts and pages. */
 function SampleList({ query }: { query: URLSearchParams }) {
-  const { days, kind, project } = filtersOf(query);
+  const { days, kind, project, way } = filtersOf(query);
   const since = asOf - Number(days) * 86_400_000;
   const inPeriod = requests.filter(
-    (request) => Date.parse(request.started_at) >= since && (!project || request.project === project),
+    (request) =>
+      Date.parse(request.started_at) >= since &&
+      (!project || request.project === project) &&
+      (!way ||
+        (request.requested_model.startsWith(`${way.from}/`) && request.model?.startsWith(`${way.to}/`))),
   );
   const kinds: Partial<Record<Kind, number>> = {};
   for (const request of inPeriod) kinds[kindOf(request)] = (kinds[kindOf(request)] ?? 0) + 1;
   const found = kind ? inPeriod.filter((request) => kindOf(request) === kind) : inPeriod;
 
   // A new filter starts at the top again.
-  const filters = `${days} ${kind} ${project}`;
+  const filters = `${days} ${kind} ${project} ${way?.from} ${way?.to}`;
   const [shown, setShown] = useState({ filters, rows: FIRST });
   const rows = shown.filters === filters ? shown.rows : FIRST;
   const page = { rows: found.slice(0, rows), kinds, projects };

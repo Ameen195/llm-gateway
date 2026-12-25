@@ -1,6 +1,6 @@
 import { addressWith, go, useQuery, useReady } from "@/lib/browser";
 import { count, exactMoney } from "@/lib/format";
-import type { Overview } from "@/lib/overview";
+import { networkOf, type Overview } from "@/lib/overview";
 import { useBase } from "@/lib/site";
 import { Activity } from "./activity";
 import { NetworkMap } from "./network-map";
@@ -48,7 +48,10 @@ export function OverviewView({ overview }: { overview: Overview }) {
         ) : (
           <>
             <p className="statement">
-              {apps} {apps === 1 ? "app" : "apps"} sent <strong>{count(overview.requests)} requests</strong> for{" "}
+              {apps} {apps === 1 ? "app" : "apps"} sent{" "}
+              <strong>
+                {count(overview.requests)} {overview.requests === 1 ? "request" : "requests"}
+              </strong> for{" "}
               <strong>{exactMoney(overview.cost_usd)}</strong>. The cache saved{" "}
               <strong>{exactMoney(overview.saved_usd)}</strong>, and{" "}
               <strong>
@@ -71,6 +74,7 @@ export function OverviewView({ overview }: { overview: Overview }) {
                 Where they went
               </h2>
               <NetworkMap overview={overview} />
+              <SwitchedInside overview={overview} />
               <p className="map-scale">A thicker line carried more requests. The underlined numbers open those requests.</p>
             </div>
           </section>
@@ -102,6 +106,21 @@ export function OverviewView({ overview }: { overview: Overview }) {
   );
 }
 
+/** A model that is replaced by another one of the same provider stays on its line, so the map is silent. */
+function SwitchedInside({ overview }: { overview: Overview }) {
+  const base = useBase();
+  return networkOf(overview)
+    .lanes.filter(({ switchedInside }) => switchedInside > 0)
+    .map(({ provider, name, switchedInside }) => (
+      <p key={provider} className="switched-inside">
+        <a href={`${base}/requests?days=${overview.days}&show=fallback&from=${provider}&to=${provider}`}>
+          {count(switchedInside)} switched to another model
+        </a>{" "}
+        of {name} when the first one failed. That is no change of line here, because each provider has one line.
+      </p>
+    ));
+}
+
 function Apps({ overview: { projects, days } }: { overview: Overview }) {
   const base = useBase();
   const most = Math.max(...projects.map(({ requests }) => requests), 1);
@@ -121,7 +140,7 @@ function Apps({ overview: { projects, days } }: { overview: Overview }) {
               <rect className="bar-failed" x={`${share(called + project.cached) + 0.8}%`} y="3" height="10" width={`${share(project.failed)}%`} rx="2" />
             </svg>
             <p>
-              {count(project.requests)} requests
+              {count(project.requests)} {project.requests === 1 ? "request" : "requests"}
               {project.cached > 0 && `, ${count(project.cached)} from the cache`}
               {project.failed > 0 && `, ${count(project.failed)} failed`}
             </p>
