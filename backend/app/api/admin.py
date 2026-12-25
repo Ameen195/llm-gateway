@@ -1,0 +1,39 @@
+"""The dashboard's API.
+
+Not part of the running gateway yet: `create_app` leaves it out until there is an admin login.
+Until then it only describes the types that the frontend is built with.
+"""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request
+
+from app.admin.requests import RequestDetail, RequestPage, load_page, load_request, read_cursor
+from app.core.database import database_errors
+from app.core.errors import ApiError
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.get("/requests")
+async def list_requests(
+    request: Request, before: Annotated[str | None, Query(max_length=100)] = None
+) -> RequestPage:
+    try:
+        position = None if before is None else read_cursor(before)
+    except ValueError as exc:
+        raise ApiError(
+            400, "`before` must be the `next` of an earlier page.", "invalid_request_error"
+        ) from exc
+    async with database_errors():
+        return await load_page(request.app.state.engine, position)
+
+
+@router.get("/requests/{request_id}")
+async def get_request(request: Request, request_id: uuid.UUID) -> RequestDetail:
+    async with database_errors():
+        found = await load_request(request.app.state.engine, request_id)
+    if found is None:
+        raise ApiError(404, "There is no such request.", "invalid_request_error")
+    return found
