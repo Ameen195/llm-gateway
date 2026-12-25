@@ -4,7 +4,12 @@ An OpenAI-compatible proxy between an app and its LLM providers, adding cost tra
 fallback, limits and evaluations. **In progress:** the OpenAI-compatible API works with Gemini, Groq
 and a mock provider. Requests are logged with their cost, retried, sent to a fallback model if needed,
 kept within rate limits and budgets, and answered from a cache if the project wants that. Prompts can be
-tested on a dataset, by hand or in CI. A [dashboard](#dashboard) is being built.
+tested on a dataset, by hand or in CI. A [dashboard](#dashboard) shows all of it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/overview-dark.png">
+  <img alt="The dashboard's Overview: 93 requests drawn as lines to Gemini, Groq and the cache, with 5 that switched from Gemini to Groq. Sample data." src="docs/overview-light.png">
+</picture>
 
 ## Run it
 
@@ -342,12 +347,29 @@ npm start
 Then open http://127.0.0.1:3000. Visitors see sample data, which needs neither Docker nor the gateway. The admin
 sees the same pages with live data at `/admin`.
 
-- **Overview:** where the requests went, what they cost, how long they took and which app sent them.
+- **Overview** (at the top of this page): where the requests went, what they cost, how long they took and which app
+  sent them. Every underlined number on the map opens exactly those requests. A switch between two models of one provider is no
+  change of line, so it is written below the map.
 - **Requests:** every request, with each try, wait and cost.
 - **Evaluations:** a bad prompt being caught by comparing it with the old one, message by message. The admin can
   pick any two runs of the same test messages.
 - **Settings:** projects with their budgets, fallbacks and keys. The admin can change them.
-- **Playground:** one message to two mock models. It runs in the browser, and nothing is sent.
+- **Playground:** one message to two models. For visitors it runs a copy of the mock in the browser, and nothing is
+  sent. The admin can [ask real models](#playground-with-real-models).
+
+A fallback, in the sample data:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/fallback-dark.png">
+  <img alt="One request: Gemini failed twice, so the route changes to Groq's line, which answered. Each try has its time and cost." src="docs/fallback-light.png">
+</picture>
+
+A prompt change that lost a rule, and was blocked:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/evaluations-dark.png">
+  <img alt="The Evaluations page: a changed prompt broke 3 of 30 test messages, with the removed line and the broken messages." src="docs/evaluations-light.png">
+</picture>
 
 ### Log in
 
@@ -376,12 +398,38 @@ changes `$` signs. If it did, the login page would say that no admin password is
   `docker compose exec api python -m app.cli reset-login-limit` ends the wait.
 - **Gateway keys** open nothing in the admin API, and an admin session opens nothing in the API for apps. A new key
   is shown once.
-- **Risky changes:** before a key is revoked, or a budget is set below what is already spent, the gateway says what
-  will happen and asks. It uses the numbers of that moment, not those of a page that was loaded an hour ago.
+- **Risky changes:** the gateway says what will happen and asks, before a key is revoked, a budget is removed or set
+  below what is already spent, or a project starts to save questions and answers. The server itself refuses until
+  that is confirmed. It uses the numbers of that moment, not those of a page that was loaded an hour ago.
 - **Neon can sleep:** live pages load once and have a Refresh button. Only an evaluation in progress updates by
   itself, while you look at it.
 - **Speed:** with 100,000 requests on a Postgres with a quarter of a processor, the list takes 10 ms for a day and
   200 ms for 30 days. The overview takes 25 ms and 0.9 s.
+
+### Playground with real models
+
+At `/admin/playground` the admin sends one message to two models and compares the answers, their time and their cost.
+These are real calls. The page names who receives the text before it is sent, and so does the button:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/playground-dark.png">
+  <img alt="The admin's Playground: a message, two models, a box that says it goes to Google and Groq, and a button that says Send to Google and Groq." src="docs/playground-light.png">
+</picture>
+
+The server keeps these rules, whatever a page sends:
+
+- **Only with an admin session.** Visitors and gateway keys are refused before any provider is called.
+- **A project of its own,** `admin-playground`, with a budget of $0.50 a month. The amount can be changed in Settings,
+  but not removed. No app can get a key for it.
+- **At most 1,000 tokens for each answer,** and 4,000 characters for a message. A model's thinking counts as part of
+  its answer, so a hard question can use up all of it before anything is written. The page then says so.
+- **Only the models that were picked.** No fallbacks and no cache, so the text goes to nobody else. A model that fails
+  is asked once more.
+- **The text is not saved** unless that is switched on in Settings.
+
+With a free Gemini key, Google may use the text to improve its products, and people may read it
+([terms](https://ai.google.dev/gemini-api/terms)). Groq does not keep it by default, but may store it for up to 30
+days to fix errors or look into abuse ([its data page](https://console.groq.com/docs/your-data)).
 
 ### How it works
 
@@ -395,7 +443,7 @@ changes `$` signs. If it did, the login page would say that no admin password is
   in a frame. The tests put a script tag into an answer to check this.
 - **Nothing is loaded from other sites,** the font included.
 - **The types come from the API.** CI fails if they no longer match. `npm run types` makes them again.
-- **The playground copies the mock.** A test compares it with what the real mock says.
+- **The visitors' playground copies the mock.** A test compares it with what the real mock says.
 - **Tests** run in a real browser: `npm test` for the sample, with no gateway at all, and `npm run test:live` for the
   live pages. The second one needs `bash .github/scripts/test-gateway.sh up`, a throwaway gateway with its own
   database, ports and password.
