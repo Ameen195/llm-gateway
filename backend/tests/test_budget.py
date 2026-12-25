@@ -158,6 +158,7 @@ async def test_options_that_cost_extra_are_refused_only_with_a_budget(
     assert (error["code"], error["param"]) == ("unpriced_option", param)
     assert "budget" in error["message"]
     assert len(gateway.upstream.requests) == 1
+    await gateway.logs()  # The cost is saved in the background.
     assert await gateway.totals() == (Decimal("0.000011"), 0)
 
 
