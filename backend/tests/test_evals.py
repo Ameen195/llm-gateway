@@ -514,7 +514,8 @@ async def test_a_shutdown_marks_its_own_calls_at_once(migrated_database: str) ->
     async with running_gateway(migrated_database) as new:
         await share_key(old, new)
         statuses = await case_statuses(new, run_id)
-        assert sorted(statuses)[:2] == ["interrupted", "interrupted"]
+        # The third case was never called. The new server may have started it already.
+        assert statuses.count("interrupted") == 2
         [lost] = await query(
             new,
             "SELECT sum(interrupted_calls) AS calls FROM eval_results WHERE run_id = :run",
