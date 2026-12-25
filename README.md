@@ -214,6 +214,21 @@ At most 1,000 cases and 1 MB.
   person's labels. Until that is done with the same model, instructions and rubrics, every result says that
   the judge is not checked.
 
+**The judge tested here is not reliable enough.** `groq/openai/gpt-oss-120b` was compared with one person's labels
+for 40 answers. The labels and the rule were committed before the first verdict. The rule was not met:
+
+| | Result | 95% interval | Needed |
+|---|---|---|---|
+| Agrees with the labels | 33 of 40 | 67% to 93% | at least 36 |
+| Passed a bad answer | 3 of 20 | 3% to 38% | at most 2 |
+| Failed a good answer | 4 of 20 | 6% to 44% | |
+
+So its verdicts should not decide anything alone. [All 7 disagreements](backend/evals/judge/RESULTS.md) are
+listed with the judge's reasons. Changing the judge would need new answers to test it with.
+
+A [small run](backend/evals/shop/README.md) with real models also works from start to end: Gemini answered 8
+questions and this judge passed all 8. That is too few cases, and too weak a judge, to say the prompt is good.
+
 ### How sure is a result?
 
 - Every score has a 95% interval, and there is a warning if the dataset is too small for the limit. For 85%,
