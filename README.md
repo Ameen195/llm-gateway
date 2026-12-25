@@ -148,6 +148,20 @@ the time, such as those with "today" or "latest", are never matched. The questio
 
 The similarity threshold is provisional until it has been measured on labelled question pairs.
 
+#### How it is measured
+
+The rules, the way of measuring and the decision that follows from the result were all fixed before
+anything was measured: see `backend/evals/semantic/DECISION.md`.
+
+- **Pairs:** Claude, the AI assistant that also wrote the rules, wrote 200 pairs of questions and labelled
+  each one `same` or `different`.
+- **Labels:** I labelled the same pairs without seeing Claude's labels. We agreed on 180 of the 200. I
+  then reviewed the 20 differences and corrected all 20 of my labels. `corrections.csv` lists each one.
+- **One faulty pair:** pair 129 had a blank second question when I first labelled it. I labelled it again
+  with the question restored, and it is one of the 20.
+- **Limit:** after the corrections my labels are the same as Claude's on every pair. The 180 are
+  independent agreement, but the other 20 were decided knowing that Claude disagreed.
+
 ## Logging and cost
 
 Every chat request made with a valid key adds a row to `request_logs`: model, status, tokens, cost and

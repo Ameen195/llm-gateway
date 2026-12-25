@@ -5,3 +5,6 @@
 *.jpg  binary
 *.ico  binary
 *.woff2 binary
+
+# Its SHA-256 is in DECISION.md, so keep its exact bytes, including its CRLF line endings.
+backend/evals/semantic/claude_labels.csv -text

@@ -1,0 +1,201 @@
+id,question_a,question_b,label
+1,How do I get coffee out of a white shirt?,How do I get red wine out of a white shirt?,different
+2,What is the plural of house?,What is the plural of mouse?,different
+3,How do I split a string by commas in Python?,"In Python, how can I split a comma-separated string?",same
+4,What is the home treatment for a minor burn?,How do I treat a mild burn at home?,same
+5,What is the capital gains tax rate in Spain for residents?,What is the capital gains tax rate in Spain for non-residents?,different
+6,Which African mountain is the highest?,What is the tallest mountain in Africa?,same
+7,How many calories are in four slices of pizza?,How many calories are in two slices of pizza?,different
+8,How long is a flight ticket valid after 6 months of delay?,How long is a flight ticket valid after 12 months of delay?,different
+9,How do I convert Word to a PDF?,How do I convert a PDF to Word?,different
+10,JavaScript: how can I reverse a string?,How do I reverse a string in JavaScript?,same
+11,How do I disable two-factor authentication on GitHub?,How do I enable two-factor authentication on GitHub?,different
+12,What causes a nosebleed?,How do I stop a nosebleed?,different
+13,What is the driving time from Paris to Lyon?,How long does it take to drive from Paris to Lyon?,same
+14,How do I cancel an order after it has shipped?,My order has shipped. How can I cancel it?,same
+15,What are the benefits of aspirin?,What are the side effects of aspirin?,different
+16,I forgot my Windows password. How do I reset it?,How do I reset a forgotten Windows password?,same
+17,Is it safe to give honey to a baby?,Can babies eat honey safely?,same
+18,How do I delete my Instagram account?,How do I temporarily deactivate my Instagram account?,different
+19,What is an antonym of generous?,Give me a word that means the opposite of generous,same
+20,What foods are low in iron?,What foods are high in iron?,different
+21,What is the best time to plant tulips?,What is the best time to dig up tulips?,different
+22,What is a recipe for pancakes using eggs?,How do I make pancakes with eggs?,same
+23,What caused World War I?,What caused World War II?,different
+24,How do I cancel an order before it has shipped?,How do I cancel an order after it has shipped?,different
+25,How do I sort a list in Java?,How do I sort a list in Python?,different
+26,Can I take a power bank in my checked luggage?,Can I take a power bank in my hand luggage?,different
+27,What is the population of Cambodia?,What is the population of Canada?,different
+28,How do I pronounce quinoa?,What is the pronunciation of quinoa?,same
+29,What is the best way to grow tomatoes inside the house?,How do I grow tomatoes indoors?,same
+30,What should I do if I miss one contraceptive pill?,What should I do if I miss two contraceptive pills?,different
+31,Should I sell shares when prices fall?,Should I buy shares when prices fall?,different
+32,How does a heat exchanger work?,How does a heat pump work?,different
+33,What is 7 divided by 2?,What is 2 divided by 7?,different
+34,Convert 10 miles to km,How much is 10 miles in kilometres?,same
+35,How many hours should teenagers sleep?,How much sleep does a teenager need?,same
+36,What is the chemical symbol for silver?,What is the chemical symbol for gold?,different
+37,What are the symptoms of the flu in adults?,Which flu symptoms do adults get?,same
+38,Are there penguins at the North Pole?,Do penguins live at the North Pole?,same
+39,How do I grow tomatoes outdoors?,How do I grow tomatoes indoors?,different
+40,Can I drink alcohol while taking antibiotics?,Can I drink milk while taking antibiotics?,different
+41,Should I eat after a workout?,Should I eat before a workout?,different
+42,How do I change a flat tyre on a bicycle?,How do I change a flat tyre on a car?,different
+43,How do I merge two dictionaries in Python?,How do I compare two dictionaries in Python?,different
+44,How much sleep does a teenager need?,How much exercise does a teenager need?,different
+45,What is the Korean word for thank you?,How do I say thank you in Korean?,same
+46,How do I get from the airport to the city centre by bus?,How do I get from the city centre to the airport by bus?,different
+47,What does HTTP status 404 mean?,What does HTTP status 403 mean?,different
+48,How do I remove duplicates from a list in Python?,How can I get rid of duplicate items in a Python list?,same
+49,How many calories are in two slices of pizza?,How many calories are in two slices of bread?,different
+50,What is the way to combine two Python dicts?,How do I merge two dictionaries in Python?,same
+51,How many grams are in an ounce?,How many ounces are in a gram?,different
+52,What is the calorie count of 2 pizza slices?,How many calories are in two slices of pizza?,same
+53,How do I make pancakes without eggs?,How do I make pancakes with eggs?,different
+54,What does HTTP status 404 mean?,How do I create a custom HTTP 404 page?,different
+55,Are tomatoes fruits or vegetables?,Is a tomato a fruit or a vegetable?,same
+56,Which artist painted the Mona Lisa?,Who painted the Mona Lisa?,same
+57,What is the speed of sound in air?,What is the speed of light in a vacuum?,different
+58,Do I have to tip in Japan?,Is tipping required in Japan?,same
+59,What is the tallest mountain in Africa?,What is the tallest mountain in Asia?,different
+60,When was the Eiffel Tower built?,In which year was the Eiffel Tower constructed?,same
+61,How do I get red wine out of a white shirt?,How can I remove a red wine stain from a white shirt?,same
+62,Is a cucumber a fruit or a vegetable?,Is a tomato a fruit or a vegetable?,different
+63,How many grams are in an ounce?,What is one ounce in grams?,same
+64,How do I reset a forgotten Windows password?,How do I choose a strong Windows password?,different
+65,How do I undo the last commit in Git?,How can I undo my last Git commit?,same
+66,How do I calculate simple interest?,How do I calculate compound interest?,different
+67,What is the currency of Switzerland?,Which currency is used in Switzerland?,same
+68,How often should I water a cactus?,How much water should I give a cactus?,different
+69,How can I teach a child to swim?,How can I learn to swim as an adult?,different
+70,How do I write a for loop in C?,How do I write a while loop in C?,different
+71,How can I make text bigger in Word?,How do I increase the font size in Word?,same
+72,How much sleep does a teenager need?,How much sleep does a toddler need?,different
+73,How do I treat a mild burn at home?,How do I treat a severe burn at home?,different
+74,How do I clean a cast iron pan?,How do I season a cast iron pan?,different
+75,What are the side effects of aspirin?,Which side effects does aspirin have?,same
+76,What do viruses and bacteria have in common?,What is the difference between a virus and a bacterium?,different
+77,Are grapes safe for dogs?,Can dogs eat grapes?,same
+78,How do I take a screenshot on a Mac?,What is the way to capture my screen on a Mac?,same
+79,What is the legal driving age in Germany?,What is the legal drinking age in Germany?,different
+80,Which planet is farthest from the Sun?,Which planet is closest to the Sun?,different
+81,How do I apply for my first passport?,How do I renew my passport?,different
+82,What is the best way to keep basil fresh?,How do I store fresh basil?,same
+83,What is the return policy for unopened items?,What is the return policy for opened items?,different
+84,How do I stop a nosebleed?,What should I do to stop my nose bleeding?,same
+85,How do I revoke a user's access to a database in Postgres?,How do I grant a user access to a database in Postgres?,different
+86,What ended World War I?,What caused World War I?,different
+87,How can I turn on 2FA for my GitHub account?,How do I enable two-factor authentication on GitHub?,same
+88,How do I block a number on an iPhone?,How do I unblock a number on an iPhone?,different
+89,What time zone is Toronto in?,What time zone is Tokyo in?,different
+90,What do you call more than one mouse?,What is the plural of mouse?,same
+91,How do I say thank you in Korean?,How do I say sorry in Korean?,different
+92,How do I calculate compound interest?,What is the formula for compound interest?,same
+93,How do I delete my Instagram account?,What are the steps to delete an Instagram account?,same
+94,What is the legal drinking age in Germany?,What is the legal drinking age in the United States?,different
+95,How do I sort a list in descending order in Python?,How do I sort a list in Python?,different
+96,How do I say thank you in Japanese?,How do I say thank you in Korean?,different
+97,Are power banks allowed in hand luggage?,Can I take a power bank in my hand luggage?,same
+98,How can I learn to swim as an adult?,What is a good way for adults to learn swimming?,same
+99,What is the return policy for opened items?,What are the rules for returning items I have opened?,same
+100,What is the meaning of a 404 status code in HTTP?,What does HTTP status 404 mean?,same
+101,What is the syntax of a for loop in C?,How do I write a for loop in C?,same
+102,How do I connect a PS4 controller to a PC?,How do I connect a PS5 controller to a PC?,different
+103,How do I crochet a scarf for beginners?,How do I knit a scarf for beginners?,different
+104,How do I undo the last merge in Git?,How do I undo the last commit in Git?,different
+105,What caused World War I?,Why did the First World War start?,same
+106,"What amount of water should I drink each day, in litres?",How many litres of water should I drink a day?,same
+107,What is the freezing point of water in Celsius?,What is the boiling point of water in Celsius?,different
+108,How do I delete my Facebook account?,How do I delete my Instagram account?,different
+109,How do I join strings with commas in Python?,How do I split a string by commas in Python?,different
+110,How many players are on a football team?,What is the number of players in a football team?,same
+111,What are the rules of chess?,What are the rules of checkers?,different
+112,How do I change a flat tyre on a car?,What are the steps for replacing a flat car tyre?,same
+113,Who wrote Pride and Prejudice?,Who is the author of Pride and Prejudice?,same
+114,How do I knit a scarf for beginners?,What is an easy way for a beginner to knit a scarf?,same
+115,What is the tallest mountain in Africa?,What is the second tallest mountain in Africa?,different
+116,How many glasses of water should I drink a day?,How many litres of water should I drink a day?,different
+117,How do I connect a PS5 controller to a PC?,What are the steps to use a PS5 controller with a PC?,same
+118,Which planet is closest to the Sun?,What planet is nearest to the Sun?,same
+119,What happened on 14 July 1789?,"Which event took place on July 14, 1789?",same
+120,How do I reverse a string in JavaScript?,How do I reverse an array in JavaScript?,different
+121,How much does a heat pump cost?,How does a heat pump work?,different
+122,What is the square of 144?,What is the square root of 144?,different
+123,What does the right side of the brain do?,What does the left side of the brain do?,different
+124,What is the speed of light in a vacuum?,How fast does light travel in a vacuum?,same
+125,Which vegetables can rabbits not eat?,Which vegetables can rabbits eat?,different
+126,What are good books for a 15-year-old?,What are good books for a 5-year-old?,different
+127,How long does it take to go by train from Paris to Lyon?,How long does it take to drive from Paris to Lyon?,different
+128,"On an iPhone, how can I block a phone number?",How do I block a number on an iPhone?,same
+129,How many days are there in February in a common year?,How many days are there in February in a leap year?,different
+130,What is a synonym of generous?,What is an antonym of generous?,different
+131,How many goals did Brazil score against Germany in 2014?,How many goals did Germany score against Brazil in 2014?,different
+132,How is chess played?,What are the rules of chess?,same
+133,Who was the second person on the Moon?,Who was the first person on the Moon?,different
+134,Do penguins live at the South Pole?,Do penguins live at the North Pole?,different
+135,How do I ask for a day off?,How do I ask for a pay rise?,different
+136,How do I increase the font size in Word?,How do I decrease the font size in Word?,different
+137,What foods are high in iron?,Which foods contain a lot of iron?,same
+138,How do I count duplicates in a list in Python?,How do I remove duplicates from a list in Python?,different
+139,What is the currency of Sweden?,What is the currency of Switzerland?,different
+140,How old do you have to be to drink alcohol in Germany?,What is the legal drinking age in Germany?,same
+141,How do viruses and bacteria differ?,What is the difference between a virus and a bacterium?,same
+142,What is the melting point of tin?,What is the melting point of iron?,different
+143,How do I ask for a pay rise?,How should I ask my boss for a raise?,same
+144,Should I eat before a workout?,Is it good to eat before working out?,same
+145,Why do cats hiss?,Why do cats purr?,different
+146,How do I convert a PDF to Excel?,How do I convert a PDF to Word?,different
+147,How much is 10 miles in metres?,How much is 10 miles in kilometres?,different
+148,"Who is older, LeBron James or Michael Jordan?","Who is taller, LeBron James or Michael Jordan?",different
+149,What is the area of Canada?,What is the population of Canada?,different
+150,How do I write a CV for an internship?,How do I write a cover letter for an internship?,different
+151,How do I pronounce quinoa?,How do I cook quinoa?,different
+152,Can dogs eat apples?,Can dogs eat grapes?,different
+153,How do I take a screenshot on a Chromebook?,How do I take a screenshot on a Mac?,different
+154,What is the square root of 144?,Calculate the square root of 144,same
+155,How many players are on a football team?,How many players are on a basketball team?,different
+156,Which countries are in both the EU and the eurozone?,Which countries are in the EU but not in the eurozone?,different
+157,Which vegetables can rabbits eat?,What vegetables are rabbits able to eat?,same
+158,What are the symptoms of the flu in babies?,What are the symptoms of the flu in adults?,different
+159,Is it safe to give honey to a baby?,Is it safe to give peanut butter to a baby?,different
+160,How does a heat pump work?,Explain the working principle of a heat pump,same
+161,What is the maximum dose of paracetamol per day?,How much paracetamol can I take in a day at most?,same
+162,Who wrote Pride and Prejudice?,Who wrote Wuthering Heights?,different
+163,Can cats eat grapes?,Can dogs eat grapes?,different
+164,How frequently does a cactus need watering?,How often should I water a cactus?,same
+165,Which symbol stands for gold in the periodic table?,What is the chemical symbol for gold?,same
+166,What is the population of Canada?,How many people live in Canada?,same
+167,Is it safe to give honey to a baby?,Is it safe to give honey to a five-year-old?,different
+168,What are the symptoms of the flu in adults?,What are the symptoms of a cold in adults?,different
+169,Can my landlord enter my flat with notice?,Can my landlord enter my flat without notice?,different
+170,How should I write an internship cover letter?,How do I write a cover letter for an internship?,same
+171,When was the Eiffel Tower built?,Who built the Eiffel Tower?,different
+172,How do I convert a PDF to Word?,What's the way to turn a PDF into a Word document?,same
+173,What is the capital gains tax rate in Spain for residents?,At what rate do residents of Spain pay capital gains tax?,same
+174,How do I lose weight without exercise?,How do I lose weight with exercise?,different
+175,What time zone is Tokyo in?,Which time zone does Tokyo use?,same
+176,How do I store fresh basil?,How do I store dried basil?,different
+177,Am I allowed to tip in Japan?,Do I have to tip in Japan?,different
+178,How can I lower my blood pressure?,What can I do to reduce my blood pressure?,same
+179,What are the steps to download my Gmail contacts?,How do I export my contacts from Gmail?,same
+180,What makes cats purr?,Why do cats purr?,same
+181,What are the side effects of ibuprofen?,What are the side effects of aspirin?,different
+182,How can I raise my blood pressure?,How can I lower my blood pressure?,different
+183,What is the speed of light in water?,What is the speed of light in a vacuum?,different
+184,When is it cheaper to rent than to buy a house?,When is it cheaper to buy than to rent a house?,different
+185,What happened on 14 July 1789?,What happened on 14 July 1889?,different
+186,How do I import my contacts into Gmail?,How do I export my contacts from Gmail?,different
+187,How do I renew my passport?,What is the process for renewing a passport?,same
+188,How long does it take to drive from Paris to Lyon?,How long does it take to drive from Paris to Nice?,different
+189,What does carpe diem mean?,What does caveat emptor mean?,different
+190,Which person walked on the Moon first?,Who was the first person on the Moon?,same
+191,At what temperature in Celsius does water boil?,What is the boiling point of water in Celsius?,same
+192,What is the minimum dose of paracetamol per day?,What is the maximum dose of paracetamol per day?,different
+193,What is the way to sort a Python list?,How do I sort a list in Python?,same
+194,How do I close a port in the firewall?,How do I open a port in the firewall?,different
+195,How do I clean a cast iron pan?,What is the right way to wash a cast iron pan?,same
+196,When was the Eiffel Tower built?,Why was the Eiffel Tower built?,different
+197,How do I whisk egg whites by hand?,How do I whisk egg yolks by hand?,different
+198,Who stole the Mona Lisa?,Who painted the Mona Lisa?,different
+199,What does carpe diem mean?,What is the meaning of carpe diem?,same
+200,How do I renew my passport?,How do I renew my driving licence?,different
