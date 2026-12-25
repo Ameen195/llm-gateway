@@ -228,6 +228,15 @@ def money(amount: str | None) -> str:
     return "unknown" if amount is None else f"${Decimal(amount):.6f}"
 
 
+def cost_of_run(run: Json) -> str:
+    """The known cost, and what could be missing from it. An interrupted call is not free."""
+    lost = run["interrupted_calls"]
+    if not lost:
+        return f"cost {money(run['cost_usd'])}"
+    calls = "1 interrupted call" if lost == 1 else f"{lost} interrupted calls"
+    return f"known cost {money(run['cost_usd'])}, plus {calls} that may have been billed"
+
+
 def _local(time_text: str) -> str:
     return datetime.fromisoformat(time_text).astimezone().strftime("%Y-%m-%d %H:%M")
 
@@ -259,7 +268,10 @@ def show_preview(previews: Sequence[Json]) -> None:
 
 
 def show_case(case: Json) -> None:
-    why = case["error"] or ", ".join(case["failed_checks"]) or case["status"]
+    error = case["error"]
+    if error == "interrupted":
+        error = "interrupted, and may have been billed"
+    why = error or ", ".join(case["failed_checks"]) or case["status"]
     say(f"  - {quoted(case['name'])}: {why}{' (answer was cut off)' if case['cut_off'] else ''}")
     if "old_answer" in case:
         say(f"      old: {quoted(case['old_answer'])}")
@@ -290,12 +302,18 @@ def show_score(run: Json, limit: float | None) -> None:
     prompt, score = run["prompt"], run["score"]
     say()
     say(f"{prompt['name']} version {prompt['version']}: {rated(score)}")
-    say(f"  cost {money(run['cost_usd'])}, median time {run['median_latency_ms']} ms")
+    say(f"  {cost_of_run(run)}, median time {run['median_latency_ms']} ms")
     if limit is not None and score["low"] <= limit <= score["high"]:
         say(
             f"  WARNING: {run['cases']} cases are too few to be sure. The true rate could be on"
             f" either side of {percent(limit)}."
         )
+
+
+def show_no_score(run: Json) -> None:
+    say()
+    say(f"{run['prompt']['name']} version {run['prompt']['version']}: no score")
+    say(f"  {cost_of_run(run)}")
 
 
 def show_comparison(comparison: Json) -> None:
@@ -369,6 +387,8 @@ def evaluate(gateway: Gateway, options: argparse.Namespace) -> int:
     for run in results:
         if run["score"] is not None:
             show_score(run, limit)
+        else:
+            show_no_score(run)
         if run["not_passed"] and (len(results) == 1 or run in broken):
             say("Did not pass:")
             for case in run["not_passed"]:
@@ -412,12 +432,14 @@ def check_judge(gateway: Gateway, options: argparse.Namespace) -> int:
 
 def show_judge_check(result: Json) -> int:
     if result["agreement"] is None:
+        say(f"  {cost_of_run(result)}")
         for case in result["not_passed"]:
             show_case(case)
         raise CannotRunError(f"{result['errors']} cases have no verdict")
     say()
     say(f"{result['judge']['model']} compared with a person's labels:")
     show_agreement(result["agreement"])
+    say(f"  {cost_of_run(result)}")
     for kind, title in (("wrong_passes", "Passed, but bad"), ("wrong_fails", "Failed, but good")):
         for case in result["agreement"][kind]["cases"]:
             say(f"  - {title}: {quoted(case['name'])}")
@@ -439,6 +461,8 @@ def show(gateway: Gateway, options: argparse.Namespace) -> int:
         return show_judge_check(run)
     if run["score"] is not None:
         show_score(run, None)
+    else:
+        show_no_score(run)
     if run["not_passed"]:
         say("Did not pass:")
         for case in run["not_passed"]:

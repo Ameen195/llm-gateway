@@ -191,6 +191,10 @@ In PowerShell, set the key with `$env:GATEWAY_API_KEY = "gw_..."`.
 **Exit codes:** 0 is passed, 1 is not good enough, and 2 is "could not be run". CI can then tell a bad prompt
 from a broken setup.
 
+**Example:** [this pull request](https://github.com/Ameen195/llm-gateway/pull/1) removes one rule from a prompt.
+The new prompt still scores 90%, above the limit of 85%, but the check is red because 3 cases got worse. It
+uses the mock model, and was closed without merging.
+
 **Files:** a prompt is a TOML file, like `backend/evals/support/prompt.toml`. A dataset is a CSV file with the
 columns `input` and `expected`, and optionally `id` and `check`, or a JSON file if a case needs several checks.
 At most 1,000 cases and 1 MB.
@@ -232,6 +236,8 @@ At most 1,000 cases and 1 MB.
 - **Restarts:** each answer is saved before it is scored. If the server crashes during a call, nobody can know
   whether it was billed, so the case is marked `interrupted` and only repeated with `show RUN --retry`. During
   a deploy, the new server leaves the old one's calls alone until their lease runs out.
+- **Cost:** includes repeated calls. Interrupted calls are not in it, because their cost is unknown, so the
+  report counts them separately as calls that may have been billed, also after a repeat.
 - **Waiting** happens in memory, without asking the database, so Neon can sleep.
 
 ### What is stored

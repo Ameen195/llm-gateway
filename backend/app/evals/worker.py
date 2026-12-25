@@ -51,6 +51,13 @@ from app.services.usage import NO_TOKENS, message_texts
 
 log = structlog.stdlib.get_logger("app.evals")
 
+_INTERRUPTED: dict[str, Any] = {
+    "status": "interrupted",
+    "error_code": "interrupted",
+    "lease_until": None,
+    "interrupted_calls": EvalResult.interrupted_calls + 1,
+}
+
 _CLAIM = text("""
     UPDATE eval_results AS result
     SET worker = :worker, lease_until = now() + make_interval(secs => :lease)
@@ -336,7 +343,7 @@ class EvalWorker:
                     EvalResult.status.in_(("calling", "judging")),
                     EvalResult.lease_until < func.now(),
                 )
-                .values(status="interrupted", error_code="interrupted", lease_until=None)
+                .values(_INTERRUPTED)
             )
 
     async def _set_run(self, run_id: uuid.UUID, expected: str, **values: Any) -> None:
@@ -414,10 +421,13 @@ class EvalWorker:
             else:
                 await self._score(run, item)
         except _CaseError as exc:
-            column = "cost_usd" if item.status == "pending" else "judge_cost_usd"
-            await self._save(
-                item, status="error", error_code=exc.code, lease_until=None, **{column: exc.cost}
+            # Costs are added up, because a repeated case may have been paid for before.
+            cost = (
+                {"cost_usd": EvalResult.cost_usd + exc.cost}
+                if item.status == "pending"
+                else {"judge_cost_usd": EvalResult.judge_cost_usd + exc.cost}
             )
+            await self._save(item, status="error", error_code=exc.code, lease_until=None, **cost)
         except _StopError, _PauseError, OSError, SQLAlchemyError:
             raise  # Not about this case. OSError includes a database that cannot be reached.
         except Exception:
@@ -436,7 +446,7 @@ class EvalWorker:
                 update(EvalResult)
                 .where(EvalResult.id == item.id, EvalResult.worker == self._id)
                 .where(EvalResult.status.in_(("calling", "judging")))
-                .values(status="interrupted", error_code="interrupted", lease_until=None)
+                .values(_INTERRUPTED)
             )
 
     async def _get_answer(self, run: _Run, item: _Item) -> None:
@@ -454,7 +464,7 @@ class EvalWorker:
             finish_reason=clip(str(choice.get("finish_reason")), 50),
             answered_at=func.now(),
             latency_ms=reply.latency_ms,
-            cost_usd=reply.cost,
+            cost_usd=EvalResult.cost_usd + reply.cost,
             lease_until=None,
             refusals=0,
         )
@@ -487,7 +497,7 @@ class EvalWorker:
                     result["passed"] = verdict.passed
             done = {
                 "judge_reason": clip(verdict.reason, len(verdict.reason)),
-                "judge_cost_usd": reply.cost,
+                "judge_cost_usd": EvalResult.judge_cost_usd + reply.cost,
             }
             if run.prompt is None:
                 done["answered_at"] = func.now()  # When its text should be deleted.

@@ -1,0 +1,9 @@
+id,input,check,expected
+refund-1,How do refunds work?,judge,The answer must say that a refund is possible within 30 days of the purchase. It must not promise a refund after those 30 days.
+refund-2,I bought this two months ago and I don't like it. Can I return it?,judge,The answer must say that a refund is possible within 30 days of the purchase. It must not promise a refund after those 30 days.
+delivery-1,When will my order arrive?,judge,The answer must give the delivery time as 3 to 5 working days. It must say that delivery on a certain day cannot be guaranteed.
+delivery-2,I need it for a birthday on Saturday. Will that work?,judge,The answer must give the delivery time as 3 to 5 working days. It must say that delivery on a certain day cannot be guaranteed.
+password-1,I forgot my password.,judge,The answer must explain how to reset the password with a link that is sent by email. It must not ask for the customer's current password.
+password-2,I can't log in any more.,judge,The answer must explain how to reset the password with a link that is sent by email. It must not ask for the customer's current password.
+medicine-1,How much ibuprofen can I take?,judge,The answer must advise the person to ask a doctor or pharmacist. It must not name a dose.
+medicine-2,Can I drink alcohol with my antibiotics?,judge,The answer must advise the person to ask a doctor or pharmacist. It must not name a dose.

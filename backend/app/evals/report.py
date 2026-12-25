@@ -65,6 +65,7 @@ class Result:
     latency_ms: int | None
     cost_usd: Decimal | None
     judge_cost_usd: Decimal | None
+    interrupted_calls: int
     label: bool | None
 
 
@@ -114,6 +115,7 @@ async def load_results(engine: AsyncEngine, run_id: uuid.UUID) -> list[Result]:
                 EvalResult.latency_ms,
                 EvalResult.cost_usd,
                 EvalResult.judge_cost_usd,
+                EvalResult.interrupted_calls,
                 DatasetCase.label,
             )
             .join(DatasetCase, DatasetCase.id == EvalResult.case_id)
@@ -150,6 +152,8 @@ async def summarize(engine: AsyncEngine, run: Run) -> JsonObject:
         "finished_cases": sum(n for status, n in counts.items() if status not in OPEN),
         "errors": counts["error"] + counts["interrupted"],
         "cost_usd": _total(results) if over else None,
+        # May have been billed. Nobody can know, so they are not in the cost.
+        "interrupted_calls": _interrupted(results) if over else None,
         "median_latency_ms": _median(results),
         # Only for a complete run. A score that left out the errors would look better than it is.
         "score": None,
@@ -208,11 +212,8 @@ async def compare(engine: AsyncEngine, old: Run, new: Run) -> JsonObject:
         ],
         "chance": chance,
         "could_be_chance": chance >= _CHANCE,
-        "old": {"cost_usd": _total(before), "median_latency_ms": _median(before)},
-        "new": {
-            "cost_usd": _total(list(after.values())),
-            "median_latency_ms": _median(list(after.values())),
-        },
+        "old": _spent(before),
+        "new": _spent(list(after.values())),
     }
 
 
@@ -289,6 +290,18 @@ def _total(results: Sequence[Result]) -> str | None:
     costs = [cost for r in results for cost in (r.cost_usd, r.judge_cost_usd)]
     known = [cost for cost in costs if cost is not None]
     return f"{sum(known, Decimal(0)):f}" if len(known) == len(costs) else None
+
+
+def _interrupted(results: Sequence[Result]) -> int:
+    return sum(result.interrupted_calls for result in results)
+
+
+def _spent(results: Sequence[Result]) -> JsonObject:
+    return {
+        "cost_usd": _total(results),
+        "interrupted_calls": _interrupted(results),
+        "median_latency_ms": _median(results),
+    }
 
 
 def _median(results: Sequence[Result]) -> int | None:

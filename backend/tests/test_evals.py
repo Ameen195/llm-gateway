@@ -16,6 +16,7 @@ from sqlalchemy.exc import DBAPIError
 from app.cli import main as cli
 from app.core.auth import create_key, revoke_key, set_evals
 from app.evals import worker as worker_module
+from app.evals.judge import Verdict
 from app.providers.catalog import QuotaConfig
 from tests.conftest import REDIS_URL, Gateway, running_gateway
 from tests.test_eval_parts import SLOW_PATTERN, SLOW_TEXT
@@ -491,12 +492,17 @@ async def test_a_call_lost_in_a_crash_is_not_repeated_until_someone_asks(
         run = await until(restarted, run_id, "finished")
         assert await case_statuses(restarted, run_id) == ["interrupted", "passed", "passed"]
         assert (run["score"], run["errors"]) == (None, 1)
+        assert run["interrupted_calls"] == 1
         assert len(restarted.upstream.requests) == 1
 
         await api(restarted, "POST", f"/runs/{run_id}/resume", {"retry": True})
         run = await until(restarted, run_id, "finished")
         assert run["score"]["count"] == 3
         assert len(restarted.upstream.requests) == 2
+        # Repeating the case does not tell us whether the lost call was billed.
+        assert run["interrupted_calls"] == 1
+        compared = await api(restarted, "GET", "/compare", params={"old": run_id, "new": run_id})
+        assert compared["old"]["interrupted_calls"] == compared["new"]["interrupted_calls"] == 1
 
 
 async def test_a_shutdown_marks_its_own_calls_at_once(migrated_database: str) -> None:
@@ -509,6 +515,12 @@ async def test_a_shutdown_marks_its_own_calls_at_once(migrated_database: str) ->
         await share_key(old, new)
         statuses = await case_statuses(new, run_id)
         assert sorted(statuses)[:2] == ["interrupted", "interrupted"]
+        [lost] = await query(
+            new,
+            "SELECT sum(interrupted_calls) AS calls FROM eval_results WHERE run_id = :run",
+            run=run_id,
+        )
+        assert lost.calls == 2
         await api(new, "POST", f"/runs/{run_id}/stop")
         [row] = await query(
             new,
@@ -517,6 +529,36 @@ async def test_a_shutdown_marks_its_own_calls_at_once(migrated_database: str) ->
             run=run_id,
         )
         assert row.cancelled == 2
+
+
+async def test_repeated_calls_add_to_the_cost(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reply that cannot be used was paid for all the same. Repeating it must not hide that."""
+    rubric = {"type": "judge", "value": "Must greet."}
+    price = Decimal("0.000011")  # Of every reply of these two models.
+
+    async def again(run_id: str) -> Any:
+        await api(gateway, "POST", f"/runs/{run_id}/resume", {"retry": True})
+        return await until(gateway, run_id, "finished")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(worker_module, "MAX_ANSWER", 3)
+        run = await finish(gateway, rubric, judge="gemini/unique")
+        assert run["not_passed"][0]["error"] == "answer_too_long"
+        assert Decimal(run["cost_usd"]) == price
+        assert Decimal((await again(run["id"]))["cost_usd"]) == 2 * price
+
+    run = await again(run["id"])
+    assert run["not_passed"][0]["error"] == "judge_invalid"
+    assert Decimal(run["cost_usd"]) == 4 * price  # The third answer, and the first verdict.
+
+    monkeypatch.setattr(worker_module, "read_verdict", lambda _: Verdict(True, "It greets."))
+    run = await again(run["id"])
+    assert run["score"]["count"] == 1
+    assert Decimal(run["cost_usd"]) == 5 * price
+    assert len(gateway.upstream.requests) == 5
+    assert run["interrupted_calls"] == 0
 
 
 async def test_an_answer_is_saved_before_it_is_scored(

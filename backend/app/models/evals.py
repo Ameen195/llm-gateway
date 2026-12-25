@@ -170,6 +170,9 @@ class EvalResult(Base):
     checks: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     error_code: Mapped[str | None] = mapped_column(String(50))
     latency_ms: Mapped[int | None]
-    # Null if the price is unknown.
+    # Of every call for this case, repeated ones included. Null if a price is unknown.
     cost_usd: Mapped[Decimal | None] = mapped_column(COST, server_default="0")
     judge_cost_usd: Mapped[Decimal | None] = mapped_column(COST, server_default="0")
+    # Calls that may have been billed without us knowing. They are not in the costs above, so
+    # reports mention them. Repeating the case does not change that, so this is never set back.
+    interrupted_calls: Mapped[int] = mapped_column(server_default="0")

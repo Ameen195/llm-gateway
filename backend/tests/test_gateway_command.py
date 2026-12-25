@@ -199,6 +199,30 @@ async def test_a_stopped_run_can_be_continued(gateway: Gateway, tmp_path: Path) 
     assert "6 of 6 (100.0%" in out
 
 
+async def test_interrupted_calls_are_never_shown_as_free(gateway: Gateway, tmp_path: Path) -> None:
+    code, out, _ = await run(gateway, "eval", GOOD, "--dataset", CASES, "--max-cost", "0")
+    assert code == 0
+    assert "cost $0.000000, median" in out
+    run_id = out.split("  run ")[1].split()[0]
+    lose = "UPDATE eval_results SET interrupted_calls = 1, status = :status WHERE id = :id"
+    ids = await query(gateway, "SELECT id FROM eval_results WHERE run_id = :run", run=run_id)
+
+    # Repeated since then: there is a score, but the cost is still not certain.
+    await query(gateway, lose, status="passed", id=ids[0].id)
+    code, out, _ = await run(gateway, "show", run_id)
+    assert code == 0
+    assert "known cost $0.000000, plus 1 interrupted call that may have been billed" in out
+
+    await query(gateway, lose, status="interrupted", id=ids[1].id)
+    await query(
+        gateway, "UPDATE eval_results SET error_code = 'interrupted' WHERE id = :id", id=ids[1].id
+    )
+    code, out, _ = await run(gateway, "show", run_id)
+    assert code == 2
+    assert "plus 2 interrupted calls that may have been billed" in out
+    assert "interrupted, and may have been billed" in out
+
+
 # --- Checking a judge ------------------------------------------------------------------------
 
 
@@ -224,6 +248,7 @@ async def test_checking_a_judge(gateway: Gateway, tmp_path: Path) -> None:
     )
     assert code == 0
     assert "agreed: 2 of 2" in out
+    assert "cost $0.000000" in out
 
 
 @pytest.mark.parametrize("missing", ["", "?", "yes"])
