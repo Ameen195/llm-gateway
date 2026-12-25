@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.admin.playground import PLAYGROUND, PLAYGROUND_KEY
 from app.admin.projects import FallbackChain
 from app.core.auth import (
     create_key,
@@ -27,6 +28,8 @@ from app.core.auth import (
 )
 from app.models import ApiKey, Project, RequestLog
 from app.services.budget import budget_status, set_budget
+from app.services.log_writer import TEXT_RETENTION_DAYS
+from app.services.request_log import MAX_TEXT
 
 log = structlog.stdlib.get_logger("app.admin")
 
@@ -90,6 +93,8 @@ async def change_project(
     engine: AsyncEngine, name: str, change: ProjectChange, known_models: set[str]
 ) -> None:
     [what] = change.model_fields_set - {"confirmed"}
+    if name == PLAYGROUND:
+        _refuse_for_playground(change, what)
     match what:
         case "monthly_budget_usd":
             await _confirm_budget(engine, name, change)
@@ -101,6 +106,7 @@ async def change_project(
             hours = change.cache_hours
             found = await set_cache(engine, name, None if hours is None else hours * 3600)
         case _:
+            await _confirm_text(engine, name, change)
             found = await set_text_storage(engine, name, change.saves_text)
     if not found:
         raise NotFoundError(f"No project is called {name[:100]!r}.")
@@ -119,12 +125,19 @@ async def change_key(engine: AsyncEngine, prefix: str, change: KeyChange) -> Non
 
 async def make_key(engine: AsyncEngine, new: NewKey) -> str:
     """The only time that the key can be seen."""
+    if new.project == PLAYGROUND:
+        raise NotPossibleError(
+            "This is the playground's own project, so that its cost stays separate. Choose"
+            " another name."
+        )
     key = await create_key(engine, new.project, evals=new.evals, per_minute=new.requests_per_minute)
     log.info("admin_created_key", project=new.project, prefix=key[:11])
     return key
 
 
 async def revoke(engine: AsyncEngine, prefix: str, *, confirmed: bool) -> None:
+    if prefix == PLAYGROUND_KEY:
+        raise NotPossibleError("This is not a key. It only marks the playground's requests.")
     if not confirmed:
         raise await _what_revoking_does(engine, prefix)
     if not await revoke_key(engine, prefix):
@@ -169,10 +182,20 @@ async def _what_revoking_does(engine: AsyncEngine, prefix: str) -> Exception:
 
 async def _confirm_budget(engine: AsyncEngine, name: str, change: ProjectChange) -> None:
     budget = change.monthly_budget_usd
-    if budget is None or change.confirmed:
+    if change.confirmed:
         return
     status = await budget_status(engine, name)
-    if status is None or status["spent"] < budget:
+    if status is None:
+        return
+    if budget is None:
+        if status["budget"] is None:
+            return  # There is none to remove.
+        raise NotConfirmedError(
+            f"{name} may spend ${status['budget'].normalize():f} a month now, and has spent"
+            f" ${status['spent']:.6f} of it. Without a budget its spending has no limit: requests"
+            " are no longer refused because of their cost."
+        )
+    if status["spent"] < budget:
         return
     month: datetime = status["month"]
     last = calendar.monthrange(month.year, month.month)[1]
@@ -186,6 +209,32 @@ async def _confirm_budget(engine: AsyncEngine, name: str, change: ProjectChange)
         f"{spent} Requests that need a paid model are refused at once, until the month ends on"
         f" {last} {month:%B} (UTC) or you raise the budget. Answers from the cache still work."
     )
+
+
+async def _confirm_text(engine: AsyncEngine, name: str, change: ProjectChange) -> None:
+    if not change.saves_text or change.confirmed:
+        return
+    async with engine.connect() as connection:
+        already = await connection.scalar(select(Project.store_text).where(Project.name == name))
+    if already is not False:
+        return  # It is on already, or there is no such project.
+    raise NotConfirmedError(
+        f"From the next request on, the gateway stores what {name} sends to a model, with all"
+        f" instructions and earlier messages, and what the model answers: up to {MAX_TEXT:,}"
+        " characters of each. That can include private data of your users. Whoever logs in here"
+        f" can read it. Each text is deleted after {TEXT_RETENTION_DAYS} days, by a clean-up that"
+        " runs once a day while the gateway is in use. Turning this off later does not delete it"
+        " sooner."
+    )
+
+
+def _refuse_for_playground(change: ProjectChange, what: str) -> None:
+    if what == "monthly_budget_usd" and change.monthly_budget_usd is None:
+        raise NotPossibleError("The playground always has a budget. You can change the amount.")
+    if what in ("fallbacks", "cache_hours"):
+        raise NotPossibleError(
+            "The playground asks only the model that you pick, and asks it every time."
+        )
 
 
 def _requests(count: int) -> str:

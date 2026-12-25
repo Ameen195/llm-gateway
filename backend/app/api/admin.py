@@ -29,6 +29,13 @@ from app.admin.changes import (
 )
 from app.admin.evals import Comparison, RunSummary, load_comparison, load_runs
 from app.admin.overview import Days, Kind, Overview, load_overview
+from app.admin.playground import (
+    PlaygroundReply,
+    PlaygroundState,
+    Question,
+    load_playground,
+    playground_key,
+)
 from app.admin.projects import ProjectSettings, load_projects
 from app.admin.requests import (
     PAGE_SIZE,
@@ -41,6 +48,9 @@ from app.admin.requests import (
 )
 from app.admin.sessions import COOKIE, LASTS, end_session, find_session, start_session
 from app.admin.shown import Shown
+from app.api.playground import answer
+from app.api.streaming import until_disconnect
+from app.core.auth import take_request
 from app.core.database import database_errors
 from app.core.errors import ApiError
 from app.core.login_guard import LoginGuard
@@ -196,6 +206,8 @@ async def list_requests(
     days: Period = 30,
     kind: Kind | None = None,
     project: Annotated[str | None, Query(max_length=100)] = None,
+    asked: Annotated[str | None, Query(max_length=100)] = None,
+    ended_at: Annotated[str | None, Query(max_length=100)] = None,
     before: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=PAGE_SIZE)] = PAGE_SIZE,
 ) -> RequestPage:
@@ -205,7 +217,13 @@ async def list_requests(
         raise ApiError(
             400, "`before` must be the `next` of an earlier page.", "invalid_request_error"
         ) from exc
-    filters = Filters(since=datetime.now(UTC) - timedelta(days=days), project=project, kind=kind)
+    filters = Filters(
+        since=datetime.now(UTC) - timedelta(days=days),
+        project=project,
+        kind=kind,
+        asked=asked,
+        ended_at=ended_at,
+    )
     async with database_errors():
         return await load_page(request.app.state.engine, position, filters, limit)
 
@@ -285,6 +303,29 @@ async def update_key(request: Request, prefix: str, change: KeyChange) -> None:
 async def revoke_one_key(request: Request, prefix: str, body: Confirmation) -> None:
     async with _changes():
         await revoke(request.app.state.engine, prefix, confirmed=body.confirmed)
+
+
+# --- Playground ----------------------------------------------------------------------------------
+
+
+@router.get("/playground")
+async def read_playground(request: Request) -> PlaygroundState:
+    """What can be asked, who would receive the text, and what is left to spend."""
+    state = request.app.state
+    async with database_errors():
+        return await load_playground(state.engine, state.providers.models())
+
+
+@router.post("/playground")
+async def ask_playground(request: Request, question: Question) -> PlaygroundReply:
+    """Real models can be asked here without a gateway key, so the session is what protects them.
+
+    `require_admin` has run before this. It is on the router, so no route here can be without it.
+    """
+    async with database_errors():
+        key = await playground_key(request.app.state.engine)
+    await take_request(request, key, key.prefix)
+    return await until_disconnect(request, answer(request, key, question))
 
 
 type _Code = Literal["needs_confirmation", "not_possible"]

@@ -245,6 +245,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/playground": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Playground
+         * @description What can be asked, who would receive the text, and what is left to spend.
+         */
+        get: operations["read_playground_admin_playground_get"];
+        put?: never;
+        /**
+         * Ask Playground
+         * @description Real models can be asked here without a gateway key, so the session is what protects them.
+         *
+         *     `require_admin` has run before this. It is on the router, so no route here can be without it.
+         */
+        post: operations["ask_playground_admin_playground_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -448,6 +474,38 @@ export interface components {
             /** Projects */
             projects: components["schemas"]["ProjectUse"][];
         };
+        /** PlaygroundModel */
+        PlaygroundModel: {
+            /** Model */
+            model: string;
+            /** Sent To */
+            sent_to: string | null;
+        };
+        /** PlaygroundReply */
+        PlaygroundReply: {
+            /** Answer */
+            answer: string;
+            /** Cut Off */
+            cut_off: boolean;
+            /** Problem */
+            problem: string | null;
+            request: components["schemas"]["RequestDetail"] | null;
+        };
+        /** PlaygroundState */
+        PlaygroundState: {
+            /** Models */
+            models: components["schemas"]["PlaygroundModel"][];
+            /** Monthly Budget Usd */
+            monthly_budget_usd: string;
+            /** Spent Usd */
+            spent_usd: string;
+            /** Saves Text */
+            saves_text: boolean;
+            /** Longest Question */
+            longest_question: number;
+            /** Longest Reply Tokens */
+            longest_reply_tokens: number;
+        };
         /** ProjectChange */
         ProjectChange: {
             /** Monthly Budget Usd */
@@ -493,6 +551,8 @@ export interface components {
             fallbacks: components["schemas"]["FallbackChain"][];
             /** Keys */
             keys: components["schemas"]["KeySettings"][];
+            /** Playground */
+            playground: boolean;
         };
         /** ProjectUse */
         ProjectUse: {
@@ -508,6 +568,13 @@ export interface components {
             cost_usd: string;
             /** Saved Usd */
             saved_usd: string;
+        };
+        /** Question */
+        Question: {
+            /** Model */
+            model: string;
+            /** Message */
+            message: string;
         };
         /** RequestDetail */
         RequestDetail: {
@@ -841,6 +908,8 @@ export interface operations {
                 days?: components["schemas"]["Days"];
                 kind?: components["schemas"]["Kind"] | null;
                 project?: string | null;
+                asked?: string | null;
+                ended_at?: string | null;
                 before?: string | null;
                 limit?: number;
             };
@@ -1113,6 +1182,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_playground_admin_playground_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaygroundState"];
+                };
+            };
+        };
+    };
+    ask_playground_admin_playground_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Question"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaygroundReply"];
+                };
             };
             /** @description Validation Error */
             422: {

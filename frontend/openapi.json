@@ -174,6 +174,40 @@
             }
           },
           {
+            "name": "asked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asked"
+            }
+          },
+          {
+            "name": "ended_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ended At"
+            }
+          },
+          {
             "name": "before",
             "in": "query",
             "required": false,
@@ -561,6 +595,68 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/playground": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read Playground",
+        "description": "What can be asked, who would receive the text, and what is left to spend.",
+        "operationId": "read_playground_admin_playground_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundState"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask Playground",
+        "description": "Real models can be asked here without a gateway key, so the session is what protects them.\n\n`require_admin` has run before this. It is on the router, so no route here can be without it.",
+        "operationId": "ask_playground_admin_playground_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Question"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundReply"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -1140,6 +1236,116 @@
         ],
         "title": "Overview"
       },
+      "PlaygroundModel": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "sent_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent To"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "sent_to"
+        ],
+        "title": "PlaygroundModel"
+      },
+      "PlaygroundReply": {
+        "properties": {
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "cut_off": {
+            "type": "boolean",
+            "title": "Cut Off"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "answer",
+          "cut_off",
+          "problem",
+          "request"
+        ],
+        "title": "PlaygroundReply"
+      },
+      "PlaygroundState": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundModel"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "monthly_budget_usd": {
+            "type": "string",
+            "title": "Monthly Budget Usd"
+          },
+          "spent_usd": {
+            "type": "string",
+            "title": "Spent Usd"
+          },
+          "saves_text": {
+            "type": "boolean",
+            "title": "Saves Text"
+          },
+          "longest_question": {
+            "type": "integer",
+            "title": "Longest Question"
+          },
+          "longest_reply_tokens": {
+            "type": "integer",
+            "title": "Longest Reply Tokens"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "models",
+          "monthly_budget_usd",
+          "spent_usd",
+          "saves_text",
+          "longest_question",
+          "longest_reply_tokens"
+        ],
+        "title": "PlaygroundState"
+      },
       "ProjectChange": {
         "properties": {
           "monthly_budget_usd": {
@@ -1253,6 +1459,10 @@
             },
             "type": "array",
             "title": "Keys"
+          },
+          "playground": {
+            "type": "boolean",
+            "title": "Playground"
           }
         },
         "additionalProperties": false,
@@ -1266,7 +1476,8 @@
           "cache_ttl_seconds",
           "saves_text",
           "fallbacks",
-          "keys"
+          "keys",
+          "playground"
         ],
         "title": "ProjectSettings"
       },
@@ -1308,6 +1519,29 @@
           "saved_usd"
         ],
         "title": "ProjectUse"
+      },
+      "Question": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 4000,
+            "pattern": "\\S",
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "message"
+        ],
+        "title": "Question"
       },
       "RequestDetail": {
         "properties": {

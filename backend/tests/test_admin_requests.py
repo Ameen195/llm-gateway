@@ -153,3 +153,19 @@ def test_the_sample_data_is_what_the_api_would_send() -> None:
     assert {request.status for request in requests} == {"ok", "error", "cancelled"}
     codes = {a.error_code for request in requests for a in request.attempts}
     assert codes >= {"circuit_open", "provider_timeout", "provider_rate_limited"}
+
+
+async def test_requests_that_went_from_one_provider_to_another(gateway: Gateway) -> None:
+    """What the numbers on the Overview lead to: exactly those requests."""
+    await gateway.fall_back(ok=["gemini/unique"], **{"429": ["groq/ok"]})
+    gateway.upstream.plan = {"ok": ["500", "500"]}
+    await send(gateway, ask("gemini/ok"))  # Another model of the same provider.
+    await send(gateway, ask("gemini/429"))
+    await send(gateway, ask("gemini/unique"))
+    await gateway.logs()
+    for ended_at, model in (("gemini", "gemini/unique"), ("groq", "groq/ok")):
+        found = await get(gateway, "/requests", kind="fallback", asked="gemini", ended_at=ended_at)
+        assert [request["model"] for request in found["requests"]] == [model]
+        assert found["kinds"]["fallback"] == 1
+    found = await get(gateway, "/requests", asked="groq")
+    assert (found["requests"], found["kinds"]) == ([], {})

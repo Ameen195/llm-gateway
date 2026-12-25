@@ -119,6 +119,7 @@ async def test_every_admin_route_is_closed_to_everyone_else(gateway: Gateway) ->
     evals_key = await create_key(engine, f"p-{uuid.uuid4().hex}", evals=True)
     expired, ended = await gateway.log_in(), await gateway.log_in()
     assert (await call(gateway, "POST", "/admin/logout", cookie=ended)).status_code == 204
+    assert ("POST", "/admin/playground") in admin_routes(gateway)
     works = await gateway.log_in()
     secret, _, signature = works.partition(".")
     # Last, because every login deletes expired sessions. This one has to be refused for its age,
@@ -126,7 +127,7 @@ async def test_every_admin_route_is_closed_to_everyone_else(gateway: Gateway) ->
     await expire(gateway, expired)
 
     routes = [route for route in admin_routes(gateway) if route not in PUBLIC]
-    assert len(routes) >= 13
+    assert len(routes) >= 15
     assert set(admin_routes(gateway)) > set(PUBLIC)
     strangers: dict[str, dict[str, Any]] = {
         "visitor": {},

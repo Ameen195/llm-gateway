@@ -237,10 +237,11 @@ RequireApiKey = Annotated[AuthenticatedKey, Depends(require_api_key)]
 
 async def require_rate_limit(request: Request, key: RequireApiKey) -> AuthenticatedKey:
     """Runs after the key check, so requests with an invalid key never use a Redis command."""
-    return await _limited(request, key, key.prefix)
+    return await take_request(request, key, key.prefix)
 
 
-async def _limited(request: Request, key: AuthenticatedKey, bucket: str) -> AuthenticatedKey:
+async def take_request(request: Request, key: AuthenticatedKey, bucket: str) -> AuthenticatedKey:
+    """Count one request against the key's limit, or refuse it."""
     limiter: RateLimiter = request.app.state.rate_limiter
     wait = await limiter.take(bucket, key.requests_per_minute)
     if wait > 0:
@@ -272,7 +273,7 @@ async def require_evals(request: Request, key: RequireApiKey) -> AuthenticatedKe
             "permission_error",
             code="evals_not_allowed",
         )
-    return await _limited(request, key, f"{key.prefix}:evals")
+    return await take_request(request, key, f"{key.prefix}:evals")
 
 
 EvalsKey = Annotated[AuthenticatedKey, Depends(require_evals)]

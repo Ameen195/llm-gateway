@@ -87,6 +87,9 @@ class Filters:
     since: datetime | None = None
     project: str | None = None
     kind: Kind | None = None
+    # Of a provider, such as "gemini": the one that the app asked for, and the last one tried.
+    asked: str | None = None
+    ended_at: str | None = None
 
 
 async def load_page(
@@ -106,6 +109,10 @@ async def load_page(
         wider.append(RequestLog.started_at > filters.since)
     if filters.project is not None:
         wider.append(Project.name == filters.project)
+    if filters.asked is not None:
+        wider.append(func.split_part(RequestLog.requested_model, "/", 1) == filters.asked)
+    if filters.ended_at is not None:
+        wider.append(RequestLog.provider == filters.ended_at)
     kind: ColumnElement[str] = literal_column(KIND)
     conditions = list(wider)
     if filters.kind is not None:

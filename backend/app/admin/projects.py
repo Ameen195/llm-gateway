@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.admin.playground import PLAYGROUND
 from app.admin.shown import Shown
 from app.models import ApiKey, BudgetMonth, Project, RequestLog
 from app.services.budget import month_of
@@ -44,6 +45,8 @@ class ProjectSettings(Shown):
     fallbacks: list[FallbackChain]
     # Those that work first, then the revoked ones. The newest first in both.
     keys: list[KeySettings]
+    # The gateway's own project for the admin's playground. No app can use it.
+    playground: bool
 
 
 async def load_projects(engine: AsyncEngine, now: datetime) -> list[ProjectSettings]:
@@ -104,6 +107,7 @@ async def load_projects(engine: AsyncEngine, now: datetime) -> list[ProjectSetti
                 for model, chain in sorted(row.fallbacks.items())
             ],
             keys=keys[row.id],
+            playground=row.name == PLAYGROUND,
         )
         for row in found
     ]

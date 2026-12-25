@@ -49,11 +49,25 @@ async def test_a_budget_below_what_is_spent_has_to_be_confirmed(gateway: Gateway
     await change(gateway, {"monthly_budget_usd": "0.00001", "confirmed": True})
     assert (await send(gateway, ask("gemini/ok", max_tokens=10))).status_code == 429
 
-    # Raising it again, or removing it, breaks nothing.
-    await change(gateway, {"monthly_budget_usd": "1"})
-    await change(gateway, {"monthly_budget_usd": None})
+    await change(gateway, {"monthly_budget_usd": "1"})  # Raising it breaks nothing.
+    assert (await send(gateway, ask("gemini/ok", max_tokens=10))).status_code == 200
+
+
+async def test_removing_a_budget_has_to_be_confirmed(gateway: Gateway) -> None:
+    await change(gateway, {"monthly_budget_usd": None})  # There is none, so nothing to confirm.
+    await change(gateway, {"monthly_budget_usd": "2.50"})
+    assert (await send(gateway, ask("gemini/ok", max_tokens=10))).status_code == 200
+    await gateway.logs()
+
+    answer = await change(gateway, {"monthly_budget_usd": None}, expect=409)
+    assert answer["error"]["code"] == "needs_confirmation"
+    message = answer["error"]["message"]
+    assert "may spend $2.5 a month now, and has spent $0.000011 of it." in message
+    assert "Without a budget its spending has no limit" in message
+    assert Decimal((await project_of(gateway))["monthly_budget_usd"]) == Decimal("2.5")
+
+    await change(gateway, {"monthly_budget_usd": None, "confirmed": True})
     assert (await project_of(gateway))["monthly_budget_usd"] is None
-    assert (await send(gateway, ask("gemini/ok"))).status_code == 200
 
 
 async def test_a_budget_of_nothing_has_to_be_confirmed_as_well(gateway: Gateway) -> None:
@@ -156,11 +170,37 @@ async def test_fallbacks_that_make_no_sense(
 
 async def test_the_cache_and_saved_text(gateway: Gateway) -> None:
     await change(gateway, {"cache_hours": 3})
-    await change(gateway, {"saves_text": True})
+    await change(gateway, {"saves_text": True, "confirmed": True})
     found = await project_of(gateway)
     assert (found["cache_ttl_seconds"], found["saves_text"]) == (10_800, True)
     await change(gateway, {"cache_hours": None})
     assert (await project_of(gateway))["cache_ttl_seconds"] is None
+
+
+async def test_saving_text_has_to_be_confirmed(gateway: Gateway) -> None:
+    answer = await change(gateway, {"saves_text": True}, expect=409)
+    assert answer["error"]["code"] == "needs_confirmation"
+    message = answer["error"]["message"]
+    for part in (
+        "stores what project-",
+        "all instructions and earlier messages, and what the model answers",
+        "up to 20,000 characters of each",
+        "can include private data of your users",
+        "deleted after 7 days",
+        "Turning this off later does not delete it sooner",
+    ):
+        assert part in message
+    assert (await project_of(gateway))["saves_text"] is False
+    await send(gateway, ask("gemini/ok"))
+    [row] = await gateway.logs()
+    detail = await gateway.admin("GET", f"/requests/{row.id}")
+    assert detail["text"] is None
+
+    await change(gateway, {"saves_text": True, "confirmed": True})
+    assert (await project_of(gateway))["saves_text"] is True
+    # Nothing changes if it is on already, and turning it off is always safe.
+    await change(gateway, {"saves_text": True})
+    await change(gateway, {"saves_text": False})
 
 
 async def test_models_to_choose_from(gateway: Gateway) -> None:
