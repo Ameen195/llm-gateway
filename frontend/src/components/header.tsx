@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { useReady } from "@/lib/browser";
 
 // The other pages come next. They are named here so that the finished width can be judged.
 const PAGES = ["Overview", "Requests", "Evaluations", "Settings", "Playground"];
@@ -66,12 +67,14 @@ function isDark(): boolean {
 }
 
 function ThemeSwitch() {
+  const ready = useReady();
   const dark = useSyncExternalStore(watchTheme, isDark, () => false);
   return (
     <button
       type="button"
       className="theme-switch"
       aria-pressed={dark}
+      disabled={!ready}
       onClick={() => {
         const theme = dark ? "light" : "dark";
         document.documentElement.dataset.theme = theme;

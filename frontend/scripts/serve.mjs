@@ -1,5 +1,5 @@
 // Serves the finished site on this computer, with the same headers as on Vercel: they are read
-// from vercel.json. `npm start`, then open http://localhost:3000.
+// from vercel.json. `npm start`, then open http://127.0.0.1:3000.
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -37,4 +37,4 @@ createServer(async (request, response) => {
   response.setHeader("Content-Type", TYPES[extname(file)] ?? "application/octet-stream");
   response.writeHead(found ? 200 : 404);
   createReadStream(file).pipe(response);
-}).listen(PORT, "127.0.0.1", () => console.log(`http://localhost:${PORT}`));
+}).listen(PORT, "127.0.0.1", () => console.log(`Open http://127.0.0.1:${PORT}`));

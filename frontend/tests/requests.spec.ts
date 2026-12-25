@@ -159,6 +159,18 @@ test.describe("the list", () => {
     await expect(page.getByLabel("Project")).toHaveValue("newsletter");
   });
 
+  test("loses no choice while the page's code is still loading", async ({ page }) => {
+    await page.route("**/*.js", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await route.continue();
+    });
+    await page.goto("/", { waitUntil: "commit" });
+    const period = page.getByLabel("Period");
+    await expect(period).toBeDisabled();
+    await period.selectOption("30"); // Waits until it can be used, as a person has to.
+    await expect(page.getByRole("link", { name: `All ${sample.requests.length}` })).toBeVisible();
+  });
+
   test("says so when nothing matches, and offers a way out", async ({ page }) => {
     await page.goto("/?show=failed&project=no-such-project");
     await expect(page.getByText("No requests match.")).toBeVisible();

@@ -340,7 +340,7 @@ npm run build
 npm start
 ```
 
-Then open http://localhost:3000.
+Then open http://127.0.0.1:3000.
 
 - **The sample data is simulated.** `python -m sample.make` sends 361 requests through the real gateway, but local
   servers stand in for Gemini and Groq. Retries, fallbacks and caching really happened. The speeds, failures,

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { addressWith, follow, go } from "@/lib/browser";
+import { addressWith, follow, go, useReady } from "@/lib/browser";
 import { ago, count, duration, exactMoney } from "@/lib/format";
 import { type Kind, kindOf, lineOf, modelName, providerOf, type RequestSummary, storyOf } from "@/lib/requests";
 import { KIND_NAMES, SmallRoute } from "./route";
@@ -24,6 +24,7 @@ export function RequestList({
   const period = PERIODS.find(({ days }) => days === query.get("days")) ?? PERIODS[0]!;
   const kind = KINDS.find((name) => name === query.get("show")) ?? null;
   const project = query.get("project");
+  const ready = useReady();
 
   const since = asOf - Number(period.days) * 86_400_000;
   const projects = [...new Set(requests.map((request) => request.project))].sort();
@@ -49,7 +50,7 @@ export function RequestList({
         <div className="flex flex-wrap gap-3">
           <label className="field">
             <span className="sr-only">Period</span>
-            <select value={period.days} onChange={(event) => change({ days: event.target.value })}>
+            <select disabled={!ready} value={period.days} onChange={(event) => change({ days: event.target.value })}>
               {PERIODS.map(({ days, name }) => (
                 <option key={days} value={days}>
                   {name}
@@ -59,7 +60,11 @@ export function RequestList({
           </label>
           <label className="field">
             <span className="sr-only">Project</span>
-            <select value={project ?? ""} onChange={(event) => change({ project: event.target.value || null })}>
+            <select
+              disabled={!ready}
+              value={project ?? ""}
+              onChange={(event) => change({ project: event.target.value || null })}
+            >
               <option value="">All projects</option>
               {projects.map((name) => (
                 <option key={name}>{name}</option>
@@ -140,7 +145,12 @@ export function RequestList({
       )}
 
       {found.length > rows && (
-        <button type="button" className="more" onClick={() => setShown({ filters, rows: rows + PAGE_SIZE })}>
+        <button
+          type="button"
+          className="more"
+          disabled={!ready}
+          onClick={() => setShown({ filters, rows: rows + PAGE_SIZE })}
+        >
           Show {Math.min(PAGE_SIZE, found.length - rows)} older requests
         </button>
       )}

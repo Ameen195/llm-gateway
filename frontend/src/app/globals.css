@@ -64,6 +64,11 @@
   select {
     cursor: pointer;
   }
+  /* Only for the moment in which the page's code loads, so it should not flicker. */
+  :disabled {
+    cursor: wait;
+    opacity: 1;
+  }
 }
 
 @layer components {

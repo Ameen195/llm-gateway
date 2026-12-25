@@ -50,6 +50,14 @@ export function follow(event: MouseEvent<HTMLAnchorElement>): void {
 
 const opened = typeof window === "undefined" ? 0 : Date.now();
 
+/**
+ * Whether the page's code has loaded. Until then a choice in a menu would be lost without a word,
+ * so menus and buttons stay disabled. Links work without any code.
+ */
+export function useReady(): boolean {
+  return useOpened() !== null;
+}
+
 /** When the page was opened, or null in the saved page. */
 export function useOpened(): number | null {
   return useSyncExternalStore(

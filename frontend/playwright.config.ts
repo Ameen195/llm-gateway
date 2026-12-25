@@ -10,7 +10,7 @@ export default defineConfig({
   retries: 0,
   workers: 4,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
-  use: { baseURL: `http://localhost:${PORT}` },
+  use: { baseURL: `http://127.0.0.1:${PORT}` },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "phone", use: { ...devices["Pixel 7"] } },
@@ -18,7 +18,7 @@ export default defineConfig({
   webServer: {
     command: "node scripts/serve.mjs",
     env: { PORT: String(PORT) },
-    url: `http://localhost:${PORT}`,
+    url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: false,
   },
 });
