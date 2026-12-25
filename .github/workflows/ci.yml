@@ -82,6 +82,30 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm test
 
+  live-dashboard:
+    name: Dashboard with a login
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Also checks that the password's hash gets through Docker Compose with all its $ signs.
+      - run: ./.github/scripts/test-gateway.sh up
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build && npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run test:live
+        working-directory: frontend
+      - if: failure()
+        run: docker compose --project-name llm-gateway-test logs api | tail -100
+
   compose:
     name: docker compose up
     runs-on: ubuntu-latest
