@@ -13,7 +13,6 @@ Sort the customer's message into one category. Use the first one that fits:
 
 - billing: invoice, refund, charged, payment, receipt
 - account: password, login, email, username
-- delivery: parcel, shipping, courier, delivered
 - technical: crash, error, slow, bug
 
 If none fits, the category is other. Reply with only the category."""
