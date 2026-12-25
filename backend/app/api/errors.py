@@ -163,7 +163,7 @@ async def _invalid_request(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, RequestValidationError)  # noqa: S101
     # Only with a valid key. Anyone can send nonsense, and must not be able to fill the table.
     key = getattr(request.state, "api_key", None)
-    if key is not None:
+    if key is not None and request.url.path == "/v1/chat/completions":
         body = exc.body if isinstance(exc.body, dict) else {}
         RequestRecord(
             request.app.state.log_writer,

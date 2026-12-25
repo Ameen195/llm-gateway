@@ -88,6 +88,7 @@ class LogEntry:
     attempts: tuple[AttemptEntry, ...] = ()
     cache_status: CacheStatus | None = None
     from_cache: FromCache | None = None
+    eval_run_id: uuid.UUID | None = None
     # (prompt, reply), only for projects that turned text storage on.
     text: tuple[str, str] | None = None
 
@@ -143,6 +144,7 @@ class RequestRecord:
         *,
         streamed: bool,
         request: ChatRequest | None = None,
+        eval_run_id: uuid.UUID | None = None,
     ) -> None:
         self.id = uuid.uuid7()
         self._writer = writer
@@ -151,6 +153,7 @@ class RequestRecord:
         self._requested_model = requested_model
         self._streamed = streamed
         self._request = request
+        self._eval_run_id = eval_run_id
         self._attempts: list[AttemptEntry] = []
         self._current: _Attempt | None = None
         self._last: _Attempt | None = None
@@ -166,6 +169,11 @@ class RequestRecord:
         """Provider calls so far."""
         done = sum(attempt.status != "skipped" for attempt in self._attempts)
         return done + (self._current is not None)
+
+    @property
+    def attempts(self) -> tuple[AttemptEntry, ...]:
+        """The calls that have ended, and models that were skipped."""
+        return tuple(self._attempts)
 
     @property
     def answer_tokens(self) -> TokenUsage:
@@ -312,6 +320,7 @@ class RequestRecord:
             attempts=tuple(self._attempts),
             cache_status=self._cache_status,
             from_cache=self._from_cache,
+            eval_run_id=self._eval_run_id,
             text=text,
         )
 

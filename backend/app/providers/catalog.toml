@@ -19,3 +19,13 @@ models = [
     "openai/gpt-oss-20b",
     "openai/gpt-oss-120b",
 ]
+
+# For each model, counted over the whole Groq account. Read on 2026-12-25. The page calls these the
+# base limits of the Developer plan, so check https://console.groq.com/settings/limits too. Groq also
+# sends what is left with every reply, and that is believed over these numbers.
+# Docs: https://console.groq.com/docs/rate-limits
+[groq.quota]
+requests_per_minute = 10
+requests_per_day = 100
+tokens_per_minute = 8_000
+tokens_per_day = 200_000

@@ -180,11 +180,13 @@ async def test_sdk_retries_do_not_multiply_provider_calls(gateway: Gateway) -> N
 async def test_the_sdk_may_retry_our_own_rate_limit(gateway: Gateway) -> None:
     await gateway.change("api_keys", requests_per_minute=60)
     async with gateway.http() as client:
-        burst = [await client.get("/v1/models") for _ in range(11)]
-    assert [response.status_code for response in burst] == [200] * 10 + [429]
-    assert burst[-1].json()["error"]["code"] == "rate_limit_exceeded"
-    assert burst[-1].headers["Retry-After"] == "1"
-    assert "x-should-retry" not in burst[-1].headers
+        # At once: one after the other, a busy machine can take so long that the limit refills.
+        burst = await asyncio.gather(*(client.get("/v1/models") for _ in range(11)))
+    [refused] = [response for response in burst if response.status_code != 200]
+    assert refused.status_code == 429
+    assert refused.json()["error"]["code"] == "rate_limit_exceeded"
+    assert refused.headers["Retry-After"] == "1"
+    assert "x-should-retry" not in refused.headers
 
     async with openai.AsyncOpenAI(base_url=f"{gateway.url}/v1", api_key=gateway.key) as sdk:
         await sdk.chat.completions.create(

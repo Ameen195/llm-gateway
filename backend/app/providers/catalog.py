@@ -4,11 +4,24 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class QuotaConfig(BaseModel):
+    """A provider's own limits, for each of its models."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    requests_per_minute: int = Field(gt=0)
+    requests_per_day: int = Field(gt=0)
+    tokens_per_minute: int = Field(gt=0)
+    tokens_per_day: int = Field(gt=0)
+
+
 class ProviderConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     base_url: str = Field(pattern=r"^https?://")
     models: tuple[str, ...] = Field(min_length=1)
+    # Evaluations stay well below these. Without them they only react to a 429.
+    quota: QuotaConfig | None = None
 
 
 class Catalog(BaseModel):

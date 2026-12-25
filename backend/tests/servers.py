@@ -62,6 +62,8 @@ class FakeProvider:
     authorization: list[str] = field(default_factory=list)
     # What a model should do next, instead of what its name says: {"ok": ["500", "ok"]}.
     plan: dict[str, list[str]] = field(default_factory=dict)
+    # Sent with every reply that is not streamed.
+    headers: dict[str, str] = field(default_factory=dict)
     received: asyncio.Event = field(default_factory=asyncio.Event)
     stream_closed: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -151,7 +153,8 @@ class FakeProvider:
                 "choices": [] if model == "empty" else choices,
                 "usage": _USAGE_BY_MODEL.get(model, USAGE),
                 "x_groq": {"id": "req_1"},
-            }
+            },
+            headers=self.headers,
         )
 
     async def _disconnected(self, request: Request) -> None:

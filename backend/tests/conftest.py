@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.core.auth import create_key
 from app.core.config import Settings
 from app.main import create_app
-from app.providers.catalog import Catalog, ProviderConfig
+from app.providers.catalog import Catalog, ProviderConfig, QuotaConfig
 from app.services.pricing import PriceEntry, load_price_file, sync_prices
 from tests.servers import FakeProvider, serve
 
@@ -278,7 +278,11 @@ class Gateway:
 
 @asynccontextmanager
 async def running_gateway(database_url: str, **overrides: Any) -> AsyncIterator[Gateway]:
-    """The gateway on a real port. "gemini" and "groq" both point at a local fake."""
+    """The gateway on a real port. "gemini" and "groq" both point at a local fake.
+
+    With `quota`, Groq has those limits. Everything else changes a setting.
+    """
+    quota: QuotaConfig | None = overrides.pop("quota", None)
     upstream = FakeProvider()
     async with serve(upstream.app) as upstream_url:
         provider = ProviderConfig(base_url=f"{upstream_url}/v1", models=upstream.models)
@@ -291,7 +295,8 @@ async def running_gateway(database_url: str, **overrides: Any) -> AsyncIterator[
                 **overrides,
             }
         )
-        app = create_app(settings, Catalog(gemini=provider, groq=provider))
+        groq = provider.model_copy(update={"quota": quota})
+        app = create_app(settings, Catalog(gemini=provider, groq=groq))
         async with serve(app) as url:
             key = await create_key(app.state.engine, f"project-{uuid.uuid4().hex}")
             gateway = Gateway(url, key, app, upstream)

@@ -1,7 +1,7 @@
 """Adapter for providers with an OpenAI-compatible API. Gemini and Groq both have one."""
 
 import json
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator, Mapping
 from typing import Any
 
 import httpx
@@ -31,10 +31,12 @@ class OpenAICompatibleProvider:
         config: ProviderConfig,
         api_key: SecretStr,
         connect_timeout_seconds: float,
+        on_headers: Callable[[str, Mapping[str, str]], None] = lambda model, headers: None,
     ) -> None:
         self.name = name
         self.models = config.models
         self._api_key = api_key
+        self._on_headers = on_headers  # They say how much of the quota is left.
         self._client = httpx.AsyncClient(
             base_url=config.base_url,
             headers={
@@ -55,6 +57,7 @@ class OpenAICompatibleProvider:
             )
         except httpx.HTTPError as exc:
             raise self._transport_error(exc) from exc
+        self._on_headers(model, response.headers)
         if not response.is_success:
             raise self._status_error(response)
         reply = self._parse(response.content)
@@ -74,6 +77,7 @@ class OpenAICompatibleProvider:
             async with self._client.stream(
                 "POST", "/chat/completions", content=self._encode(body)
             ) as response:
+                self._on_headers(model, response.headers)
                 if not response.is_success:
                     await response.aread()
                     raise self._status_error(response)

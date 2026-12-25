@@ -14,21 +14,21 @@ import time
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import asdict, replace
-from datetime import UTC, date
+from datetime import UTC, date, timedelta
 from decimal import Decimal
 from itertools import islice
 from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import delete, func, literal, select, text
+from sqlalchemy import delete, func, literal, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import InstrumentedAttribute
 
-from app.models import MaintenanceRun, RequestAttempt, RequestLog, RequestText
+from app.models import EvalResult, MaintenanceRun, RequestAttempt, RequestLog, RequestText
 from app.services.budget import correct_budgets, month_of
 from app.services.pricing import Price, cost_of, load_prices, price_on
 from app.services.request_log import AttemptEntry, LogEntry
@@ -38,6 +38,7 @@ log = structlog.stdlib.get_logger("app.log_writer")
 
 LOG_RETENTION_DAYS = 90
 TEXT_RETENTION_DAYS = 7
+ANSWER_RETENTION_DAYS = 30  # of evaluations
 
 # Postgres error classes that say "not now" rather than "bad row": connection, login, missing
 # database, rollback, out of resources (a full disk too), locked, shutting down, system error.
@@ -286,7 +287,17 @@ class LogWriter:
                 RequestText, RequestText.request_log_id, TEXT_RETENTION_DAYS
             )
             logs = await self._delete_old(RequestLog, RequestLog.id, LOG_RETENTION_DAYS)
-            log.info("old_request_logs_deleted", logs=logs, texts=texts)
+            async with self._engine.begin() as connection:
+                # Scores and costs stay, so old runs can still be compared.
+                answers = await connection.execute(
+                    update(EvalResult)
+                    .where(
+                        EvalResult.answered_at < func.now() - timedelta(days=ANSWER_RETENTION_DAYS)
+                    )
+                    .where(EvalResult.answer.is_not(None) | EvalResult.judge_reason.is_not(None))
+                    .values(answer=None, judge_reason=None)
+                )
+            log.info("old_request_logs_deleted", logs=logs, texts=texts, answers=answers.rowcount)
         except Exception as exc:
             log.warning("request_log_clean_up_failed", error=type(exc).__name__)
 

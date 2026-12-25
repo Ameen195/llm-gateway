@@ -8,6 +8,7 @@ dependencies = [
     "asyncpg>=0.32.0",
     "fastapi>=0.168.4",
     "httpx>=0.29.0",
+    "jsonschema>=4.26.0",
     "pgvector>=0.5.1",
     "pydantic-settings>=2.16.4",
     "redis>=8.2.1",
@@ -24,6 +25,7 @@ dev = [
     "pytest-asyncio>=1.5.0",
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.8",
+    "types-jsonschema>=4.26.0.20261224",
 ]
 
 [tool.uv]
@@ -46,7 +48,7 @@ select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "S", "SIM", "RUF", "PT"]
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app", "migrations", "tests"]
+files = ["app", "migrations", "tests", "gateway.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -6,6 +6,7 @@ import random
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
+from functools import partial
 
 import structlog
 
@@ -16,6 +17,7 @@ from app.providers.mock import MockProvider
 from app.providers.openai_compatible import OpenAICompatibleProvider
 from app.services.breaker import CircuitBreaker
 from app.services.budget import BudgetExceededError, BudgetGuard, PriceUnknownError
+from app.services.quota import Quotas
 from app.services.request_log import RequestRecord
 
 log = structlog.stdlib.get_logger("app.provider")
@@ -332,7 +334,7 @@ def _seconds(retry_after: str | None) -> float | None:
     return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
-def build_router(settings: Settings, catalog: Catalog) -> ProviderRouter:
+def build_router(settings: Settings, catalog: Catalog, quotas: Quotas) -> ProviderRouter:
     """The mock is always available. A real provider needs its key, or it is left out."""
     providers: list[Provider] = [MockProvider()]
     for name, config, api_key in (
@@ -342,7 +344,11 @@ def build_router(settings: Settings, catalog: Catalog) -> ProviderRouter:
         if api_key is not None:
             providers.append(
                 OpenAICompatibleProvider(
-                    name, config, api_key, settings.provider_connect_timeout_seconds
+                    name,
+                    config,
+                    api_key,
+                    settings.provider_connect_timeout_seconds,
+                    partial(quotas.observe, name),
                 )
             )
     return ProviderRouter(

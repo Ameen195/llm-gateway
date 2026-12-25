@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     # Redis only holds rate limits. Rather than wait for it, count in memory.
     redis_timeout_seconds: float = Field(default=0.1, gt=0)
 
+    # Evaluations run next to normal requests, so they get little of the server at once. They may
+    # also use only this share of a provider's quota, and the rest stays free for normal requests.
+    eval_concurrency: int = Field(default=2, gt=0)
+    eval_quota_share: float = Field(default=0.7, gt=0, le=1)
+
     max_request_bytes: int = Field(default=1_000_000, gt=0)
 
     @field_validator("gemini_api_key", "groq_api_key")

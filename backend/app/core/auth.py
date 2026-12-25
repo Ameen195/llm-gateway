@@ -15,7 +15,7 @@ from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -39,13 +39,14 @@ class AuthenticatedKey:
     fallbacks: dict[str, list[str]]
     cache_ttl_seconds: int | None
     cache_secret: str | None
+    evals: bool
 
 
 def _hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-async def create_key(engine: AsyncEngine, project_name: str) -> str:
+async def create_key(engine: AsyncEngine, project_name: str, *, evals: bool = False) -> str:
     """Create a key, and its project if needed. This is the only time the key is available."""
     key = f"gw_{secrets.token_urlsafe(32)}"
     async with engine.begin() as connection:
@@ -53,7 +54,10 @@ async def create_key(engine: AsyncEngine, project_name: str) -> str:
         project_id = await connection.scalar(select(Project.id).where(Project.name == project_name))
         await connection.execute(
             insert(ApiKey).values(
-                project_id=project_id, key_hash=_hash(key), prefix=key[:_PREFIX_LENGTH]
+                project_id=project_id,
+                key_hash=_hash(key),
+                prefix=key[:_PREFIX_LENGTH],
+                evals=evals,
             )
         )
     return key
@@ -90,6 +94,18 @@ async def set_rate_limit(engine: AsyncEngine, prefix: str, per_minute: int) -> b
             update(ApiKey)
             .where(ApiKey.prefix == prefix, ApiKey.revoked_at.is_(None))
             .values(requests_per_minute=per_minute)
+            .returning(ApiKey.id)
+        )
+        return result.first() is not None
+
+
+async def set_evals(engine: AsyncEngine, prefix: str, allowed: bool) -> bool:
+    """Choose whether a key can be used for evaluations. False if there is no such active key."""
+    async with engine.begin() as connection:
+        result = await connection.execute(
+            update(ApiKey)
+            .where(ApiKey.prefix == prefix, ApiKey.revoked_at.is_(None))
+            .values(evals=allowed)
             .returning(ApiKey.id)
         )
         return result.first() is not None
@@ -143,6 +159,15 @@ async def _change_cache(engine: AsyncEngine, project_name: str, **settings: Any)
 async def find_key(engine: AsyncEngine, key: str) -> AuthenticatedKey | None:
     if not _KEY_FORMAT.fullmatch(key):
         return None  # Not one of ours: no need to ask the database.
+    return await _load_key(engine, ApiKey.key_hash == _hash(key))
+
+
+async def find_key_by_id(engine: AsyncEngine, key_id: int) -> AuthenticatedKey | None:
+    """For evaluations, which go on after the request that started them."""
+    return await _load_key(engine, ApiKey.id == key_id)
+
+
+async def _load_key(engine: AsyncEngine, condition: ColumnElement[bool]) -> AuthenticatedKey | None:
     async with engine.connect() as connection:
         row = (
             await connection.execute(
@@ -156,9 +181,10 @@ async def find_key(engine: AsyncEngine, key: str) -> AuthenticatedKey | None:
                     Project.fallbacks,
                     Project.cache_ttl_seconds,
                     Project.cache_secret,
+                    ApiKey.evals,
                 )
                 .join(Project, Project.id == ApiKey.project_id)
-                .where(ApiKey.key_hash == _hash(key), ApiKey.revoked_at.is_(None))
+                .where(condition, ApiKey.revoked_at.is_(None))
             )
         ).first()
     return AuthenticatedKey(**row._mapping) if row else None
@@ -194,8 +220,12 @@ RequireApiKey = Annotated[AuthenticatedKey, Depends(require_api_key)]
 
 async def require_rate_limit(request: Request, key: RequireApiKey) -> AuthenticatedKey:
     """Runs after the key check, so requests with an invalid key never use a Redis command."""
+    return await _limited(request, key, key.prefix)
+
+
+async def _limited(request: Request, key: AuthenticatedKey, bucket: str) -> AuthenticatedKey:
     limiter: RateLimiter = request.app.state.rate_limiter
-    wait = await limiter.take(key.prefix, key.requests_per_minute)
+    wait = await limiter.take(bucket, key.requests_per_minute)
     if wait > 0:
         # These get no row in request_logs. An app stuck in a loop could otherwise fill the
         # database with its own refusals. The normal log still has a line for each.
@@ -210,3 +240,22 @@ async def require_rate_limit(request: Request, key: RequireApiKey) -> Authentica
 
 
 LimitedApiKey = Annotated[AuthenticatedKey, Depends(require_rate_limit)]
+
+
+async def require_evals(request: Request, key: RequireApiKey) -> AuthenticatedKey:
+    """Only keys that were given this permission. An app's key can leak, and test data is private.
+
+    These requests have a rate limit of their own. Asking how a run is going must not use up the
+    requests that the run itself needs.
+    """
+    if not key.evals:
+        raise ApiError(
+            403,
+            "This key is not allowed to use evaluations. See `python -m app.cli allow-evals`.",
+            "permission_error",
+            code="evals_not_allowed",
+        )
+    return await _limited(request, key, f"{key.prefix}:evals")
+
+
+EvalsKey = Annotated[AuthenticatedKey, Depends(require_evals)]

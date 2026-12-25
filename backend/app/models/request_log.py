@@ -67,6 +67,10 @@ class RequestLog(Base):
     # What the provider call that was avoided would have cost, at the price of that day.
     saved_usd: Mapped[Decimal | None] = mapped_column(COST)
 
+    # Set for calls made by an evaluation. Not a foreign key: if a run is deleted while its last
+    # rows are waiting to be written, they must not fail, or its budget would never be corrected.
+    eval_run_id: Mapped[uuid.UUID | None]
+
     latency_ms: Mapped[int]
     first_token_ms: Mapped[int | None]
 

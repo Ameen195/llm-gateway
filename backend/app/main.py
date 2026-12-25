@@ -3,17 +3,19 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import gateway, health
+from app.api import evals, gateway, health
 from app.api.errors import add_error_handlers
 from app.core.config import Settings
 from app.core.database import create_engine
 from app.core.logging import configure_logging
 from app.core.middleware import BodyLimitMiddleware, RequestContextMiddleware
 from app.core.redis import RedisLink, create_redis
+from app.evals.worker import EvalWorker
 from app.providers.catalog import Catalog, load_catalog
 from app.services.cache import ExactCache
 from app.services.log_writer import LogWriter
 from app.services.pricing import PriceCache
+from app.services.quota import Quotas
 from app.services.rate_limit import RateLimiter
 from app.services.router import build_router
 from app.services.shared_calls import SharedCalls
@@ -35,7 +37,12 @@ def create_app(settings: Settings | None = None, catalog: Catalog | None = None)
         # Postgres or Redis is down.
         app.state.engine = create_engine(settings)
         app.state.redis = create_redis(settings)
-        app.state.providers = build_router(settings, catalog)
+        app.state.quotas = Quotas(
+            app.state.engine,
+            {"gemini": catalog.gemini.quota, "groq": catalog.groq.quota},
+            share=settings.eval_quota_share,
+        )
+        app.state.providers = build_router(settings, catalog, app.state.quotas)
         app.state.prices = PriceCache(app.state.engine)
         link = RedisLink(app.state.redis, timeout_seconds=settings.redis_timeout_seconds)
         await link.start()
@@ -45,10 +52,25 @@ def create_app(settings: Settings | None = None, catalog: Catalog | None = None)
         app.state.shared_calls = SharedCalls()
         app.state.log_writer = LogWriter(app.state.engine)
         app.state.log_writer.start()
+        app.state.evals = EvalWorker(
+            app.state.engine,
+            providers=app.state.providers,
+            prices=app.state.prices,
+            quotas=app.state.quotas,
+            rate_limiter=app.state.rate_limiter,
+            cache=app.state.cache,
+            log_writer=app.state.log_writer,
+            concurrency=settings.eval_concurrency,
+            # Longer than any call can take, so a call in progress never looks abandoned.
+            lease_seconds=settings.request_deadline_seconds + 60,
+        )
+        app.state.evals.start()
         try:
             yield
         finally:
-            # First, while the database pool is still open.
+            # Evaluations first, because their calls still have to be logged. Then the log, while
+            # the database pool is still open.
+            await app.state.evals.stop()
             await app.state.log_writer.stop()
             await app.state.redis_link.stop()
             await app.state.providers.aclose()
@@ -63,4 +85,5 @@ def create_app(settings: Settings | None = None, catalog: Catalog | None = None)
     add_error_handlers(app)
     app.include_router(health.router)
     app.include_router(gateway.router)
+    app.include_router(evals.router)
     return app

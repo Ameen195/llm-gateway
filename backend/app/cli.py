@@ -13,6 +13,7 @@ from app.core.auth import (
     create_key,
     revoke_key,
     set_cache,
+    set_evals,
     set_fallbacks,
     set_rate_limit,
     set_text_storage,
@@ -25,8 +26,8 @@ from app.services.budget import budget_status, old_reservations, set_budget
 from app.services.pricing import PriceConflictError, load_price_file, sync_prices
 
 
-async def _create(engine: AsyncEngine, project: str) -> int:
-    key = await create_key(engine, project)
+async def _create(engine: AsyncEngine, project: str, evals: bool) -> int:
+    key = await create_key(engine, project, evals=evals)
     print(key)
     print("Copy it now: only its hash is stored, so it cannot be shown again.", file=sys.stderr)
     return 0
@@ -35,6 +36,14 @@ async def _create(engine: AsyncEngine, project: str) -> int:
 async def _revoke(engine: AsyncEngine, prefix: str) -> int:
     if await revoke_key(engine, prefix):
         print(f"Revoked {prefix}", file=sys.stderr)
+        return 0
+    print(f"No active key starts with {prefix!r}", file=sys.stderr)
+    return 1
+
+
+async def _evals(engine: AsyncEngine, prefix: str, allowed: bool) -> int:
+    if await set_evals(engine, prefix, allowed):
+        print(f"{prefix} can {'now' if allowed else 'no longer'} run evaluations", file=sys.stderr)
         return 0
     print(f"No active key starts with {prefix!r}", file=sys.stderr)
     return 1
@@ -171,6 +180,14 @@ async def main(arguments: list[str]) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     create = commands.add_parser("create-key", help="create a key and print it once")
     create.add_argument("--project", required=True, help="created if it does not exist")
+    create.add_argument(
+        "--evals",
+        action="store_true",
+        help="also allow evaluations. Never use such a key in an app: it can read test data",
+    )
+    evals = commands.add_parser("allow-evals", help="let a key run evaluations, or stop it")
+    evals.add_argument("prefix", help="the key's first 11 characters")
+    evals.add_argument("state", choices=["on", "off"])
     revoke = commands.add_parser("revoke-key", help="stop a key from working")
     revoke.add_argument("prefix", help="the key's first 11 characters, e.g. gw_AbCd1234")
     store = commands.add_parser("store-text", help="save a project's prompts and replies, or stop")
@@ -226,7 +243,9 @@ async def main(arguments: list[str]) -> int:
     engine = create_engine(Settings())
     try:
         if options.command == "create-key":
-            return await _create(engine, options.project)
+            return await _create(engine, options.project, options.evals)
+        if options.command == "allow-evals":
+            return await _evals(engine, options.prefix, options.state == "on")
         if options.command == "store-text":
             return await _store_text(engine, options.project, options.state == "on")
         if options.command == "set-cache":
