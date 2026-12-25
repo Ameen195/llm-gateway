@@ -330,8 +330,8 @@ scaling to zero and uses up its free compute hours.
 ## Dashboard
 
 Shows each request as a route on a transit map: every provider is a line and every try is a stop, so a
-fallback is a change of line. So far there is one page, Requests, with sample data. It needs Node 22 or newer,
-but neither Docker nor the gateway:
+fallback is a change of line. So far it has only sample data, and needs neither Docker nor the gateway. It
+needs Node 22 or newer:
 
 ```
 cd frontend
@@ -342,16 +342,25 @@ npm start
 
 Then open http://127.0.0.1:3000.
 
-- **The sample data is simulated.** `python -m sample.make` sends 361 requests through the real gateway, but local
+- **Overview:** where the requests went, what they cost, how long they took and which app sent them.
+- **Requests:** every request, with each try, wait and cost.
+- **Evaluations:** a bad prompt being caught by comparing it with the old one, case by case.
+- **Settings:** projects with their budgets, fallbacks and keys. View only until there is an admin login.
+- **Playground:** one message to two mock models. It runs in the browser, and nothing is sent.
+
+How it works:
+
+- **The sample data is simulated.** `python -m sample.make` sends requests through the real gateway, but local
   servers stand in for Gemini and Groq. Retries, fallbacks and caching really happened. The speeds, failures,
   token counts and answers are made up, and so are the costs that follow from them. None of it says anything about
-  the real providers.
+  the real providers. Two things on the Evaluations page are real: the pull request, and the check of the judge.
 - **The dates move.** The page shifts them to the visitor's own time, so the last 24 hours are never empty.
-- **Prompts, answers and names are shown as text.** They can contain anything, so React never adds them as HTML. A
-  Content-Security-Policy also blocks every script that the build did not make, and the page cannot be framed.
-  The tests open an answer with a script tag in it.
+- **Text is shown as text.** Prompts, answers and names can contain anything, so React never adds them as HTML. A
+  Content-Security-Policy also blocks every script that the build did not make, and no other site can put a page
+  in a frame. The tests put a script tag into an answer to check this.
 - **Nothing is loaded from other sites,** the font included.
 - **The types come from the API.** CI fails if they no longer match. `npm run types` makes them again.
+- **The playground copies the mock.** A test compares it with what the real mock says.
 
 ## Develop
 
