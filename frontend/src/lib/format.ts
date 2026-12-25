@@ -39,6 +39,10 @@ function plural(value: number, unit: string): string {
   return `${value} ${unit}${value === 1 ? "" : "s"} ago`;
 }
 
+export function time(at: number): string {
+  return new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
 export function clock(time: number): string {
   return new Date(time).toLocaleString("en-GB", {
     weekday: "long",

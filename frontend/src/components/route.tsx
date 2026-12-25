@@ -1,4 +1,4 @@
-import { type Kind, kindOf, lineOf, type RequestSummary } from "@/lib/requests";
+import { type Kind, kindOf, type Line, lineOf, type RequestSummary } from "@/lib/requests";
 
 /**
  * A request as a route on a transit map. Each provider is a line and each try is a stop.
@@ -6,7 +6,16 @@ import { type Kind, kindOf, lineOf, type RequestSummary } from "@/lib/requests";
  * The shapes carry the meaning, so it also works without colour: an empty ring is the app, a cross
  * is a try that failed, a dashed ring is a model that was skipped, a full stop is the answer.
  */
-export function SmallRoute({ request, drawn = false }: { request: RequestSummary; drawn?: boolean }) {
+export function SmallRoute({
+  request,
+  drawn = false,
+  lineFor = lineOf,
+}: {
+  request: RequestSummary;
+  drawn?: boolean;
+  /** Which line a model runs on, if not its provider's. */
+  lineFor?: (model: string) => Line;
+}) {
   const kind = kindOf(request);
   const stops = request.attempts;
   const models = [...new Set(stops.map((stop) => stop.model))];
@@ -32,7 +41,7 @@ export function SmallRoute({ request, drawn = false }: { request: RequestSummary
         return (
           <path
             key={index}
-            className={`line line-${lineOf(stop.model)}`}
+            className={`line line-${lineFor(stop.model)}`}
             d={`M${from} ${fromY}L${from + turn} ${toY}H${x(index)}`}
             pathLength={1}
           />

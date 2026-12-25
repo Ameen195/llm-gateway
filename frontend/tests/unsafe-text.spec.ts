@@ -44,7 +44,7 @@ test("in a model's name it is shown and never run", async ({ page }) => {
   const { alerts } = await withUnsafeText(page);
   await page.goto("/requests");
   await page.getByRole("link", { name: "There is no model with this name" }).first().click();
-  await expect(page.getByText(`gemini/${CODE}`).first()).toBeVisible();
+  await expect(page.getByRole("article").getByText(`gemini/${CODE}`).first()).toBeVisible();
   expect(await page.locator("main img, main script, main b").count()).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(alerts).toEqual([]);

@@ -12,7 +12,8 @@
     "types": "cd ../backend && uv run python -m app.describe_admin_api > ../frontend/openapi.json && cd ../frontend && npm run types:client",
     "types:client": "openapi-typescript openapi.json --output src/lib/api-types.ts",
     "check": "tsc --noEmit",
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:live": "playwright test --config playwright.live.config.ts"
   },
   "dependencies": {
     "next": "16.5.3",

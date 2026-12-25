@@ -16,6 +16,7 @@
   --groq: light-dark(#d06a00, #d68a00);
   --mock: light-dark(#a0309a, #c561c9);
   --other: light-dark(#5a6c77, #93a8b6);
+  --backup: light-dark(#009ab3, #2bbfd6);
   --cache: light-dark(#00744a, #12a383);
   --failed: light-dark(#c4122f, #f2555f);
   --on-line: light-dark(#ffffff, #0b1826);
@@ -290,6 +291,9 @@
   }
   .line-mock {
     stroke: var(--mock);
+  }
+  .line-backup {
+    stroke: var(--backup);
   }
   .line-cache {
     stroke: var(--cache);
@@ -738,6 +742,9 @@
   }
   .step-mock {
     --line: var(--mock);
+  }
+  .step-backup {
+    --line: var(--backup);
   }
   .step-other {
     --line: var(--other);

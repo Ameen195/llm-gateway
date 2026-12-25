@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { addressWith, follow, go, useReady } from "@/lib/browser";
 import { ago, count, duration, exactMoney } from "@/lib/format";
 import { type Kind, kindOf, modelName, type RequestSummary, storyOf } from "@/lib/requests";
@@ -10,38 +10,54 @@ const PERIODS = [
   { days: "30", name: "Last 30 days" },
 ];
 const KINDS: Kind[] = ["direct", "fallback", "retry", "cached", "failed", "cancelled"];
-const FIRST = 20;
-const MORE = 50;
+/** How many are shown first, and how many each time after that. */
+export const FIRST = 20;
+export const MORE = 50;
 
+export interface Filters {
+  days: string;
+  kind: Kind | null;
+  project: string | null;
+}
+
+/** What the address asks for. Anything unknown in it counts as nothing. */
+export function filtersOf(query: URLSearchParams): Filters {
+  return {
+    days: PERIODS.find(({ days }) => days === query.get("days"))?.days ?? "1",
+    kind: KINDS.find((name) => name === query.get("show")) ?? null,
+    project: query.get("project"),
+  };
+}
+
+export interface Page {
+  rows: readonly RequestSummary[];
+  /** How many there are of each kind, whichever kind is shown. */
+  kinds: Partial<Record<Kind, number>>;
+  projects: readonly string[];
+}
+
+/** The filters and the rows. Where these come from is not its business. */
 export function RequestList({
-  requests,
+  page: { rows, kinds, projects },
   asOf,
   query,
+  busy = false,
+  onMore,
 }: {
-  requests: readonly RequestSummary[];
+  page: Page;
   asOf: number;
   query: URLSearchParams;
+  busy?: boolean;
+  onMore: () => void;
 }) {
-  const period = PERIODS.find(({ days }) => days === query.get("days")) ?? PERIODS[0]!;
-  const kind = KINDS.find((name) => name === query.get("show")) ?? null;
-  const project = query.get("project");
+  const { days, kind, project } = filtersOf(query);
   const ready = useReady();
-
-  const since = asOf - Number(period.days) * 86_400_000;
-  const projects = [...new Set(requests.map((request) => request.project))].sort();
-  const inPeriod = requests.filter(
-    (request) => Date.parse(request.started_at) >= since && (!project || request.project === project),
+  const everything = Object.values(kinds).reduce((sum, requests) => sum + requests, 0);
+  const total = kind ? (kinds[kind] ?? 0) : everything;
+  const counts = KINDS.map((name) => ({ name, requests: kinds[name] ?? 0 })).filter(
+    ({ name, requests }) => requests > 0 || name === kind,
   );
-  const found = kind ? inPeriod.filter((request) => kindOf(request) === kind) : inPeriod;
-  const counts = KINDS.map((name) => ({
-    name,
-    requests: inPeriod.filter((request) => kindOf(request) === name).length,
-  })).filter(({ name, requests }) => requests > 0 || name === kind);
-
-  // A new filter starts at the top again.
-  const filters = `${period.days} ${kind} ${project}`;
-  const [shown, setShown] = useState({ filters, rows: FIRST });
-  const rows = shown.filters === filters ? shown.rows : FIRST;
+  const older = total - rows.length;
 
   const change = (changes: Record<string, string | null>) =>
     go(addressWith(query, changes), { replace: true });
@@ -55,9 +71,9 @@ export function RequestList({
         <div className="flex flex-wrap gap-3">
           <label className="field">
             <span className="sr-only">Period</span>
-            <select disabled={!ready} value={period.days} onChange={(event) => change({ days: event.target.value })}>
-              {PERIODS.map(({ days, name }) => (
-                <option key={days} value={days}>
+            <select disabled={!ready} value={days} onChange={(event) => change({ days: event.target.value })}>
+              {PERIODS.map(({ days: value, name }) => (
+                <option key={value} value={value}>
                   {name}
                 </option>
               ))}
@@ -87,7 +103,7 @@ export function RequestList({
             aria-current={kind === null ? "true" : undefined}
             onClick={follow}
           >
-            All <span className="kind-count">{count(inPeriod.length)}</span>
+            All <span className="kind-count">{count(everything)}</span>
           </a>
         </li>
         {counts.map(({ name, requests: number }) => (
@@ -107,7 +123,7 @@ export function RequestList({
 
       <Legend />
 
-      {found.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="empty">
           No requests match.{" "}
           <a href="?days=30" onClick={follow}>
@@ -117,7 +133,7 @@ export function RequestList({
       ) : (
         <table className="requests" role="table">
           <caption className="sr-only">
-            {count(found.length)} requests, newest first. Open one to see every try.
+            {count(total)} requests, newest first. Open one to see every try.
           </caption>
           <thead role="rowgroup">
             <tr role="row">
@@ -142,21 +158,16 @@ export function RequestList({
             </tr>
           </thead>
           <tbody role="rowgroup">
-            {found.slice(0, rows).map((request) => (
+            {rows.map((request) => (
               <Row key={request.id} request={request} asOf={asOf} query={query} />
             ))}
           </tbody>
         </table>
       )}
 
-      {found.length > rows && (
-        <button
-          type="button"
-          className="more"
-          disabled={!ready}
-          onClick={() => setShown({ filters, rows: rows + MORE })}
-        >
-          Show {Math.min(MORE, found.length - rows)} older requests
+      {older > 0 && (
+        <button type="button" className="more" disabled={!ready || busy} onClick={onMore}>
+          {busy ? "Loading" : `Show ${Math.min(MORE, older)} older ${older === 1 ? "request" : "requests"}`}
         </button>
       )}
     </section>

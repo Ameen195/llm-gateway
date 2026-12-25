@@ -29,7 +29,9 @@ export function crossedLabelsIn(drawing: Locator): Promise<string[]> {
     for (const line of map.querySelectorAll<SVGPathElement>("path.strand")) {
       const matrix = line.getScreenCTM()!;
       const half = (Number(line.getAttribute("stroke-width")) / 2) * matrix.a;
-      for (let at = 0; at <= line.getTotalLength(); at += 3) {
+      // Not at its two ends, where a thick line would seem to reach beyond them.
+      const end = Number(line.getAttribute("stroke-width")) / 2;
+      for (let at = end; at <= line.getTotalLength() - end; at += 3) {
         const { x, y } = line.getPointAtLength(at).matrixTransform(matrix);
         for (const { text, box } of labels) {
           const near = Math.max(box.left - x, x - box.right, box.top + 4 - y, y - box.bottom + 4);

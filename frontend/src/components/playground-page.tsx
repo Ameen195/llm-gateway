@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useReady } from "@/lib/browser";
 import { duration } from "@/lib/format";
 import { type Model, MODELS, play, type Run } from "@/lib/mock";
+import type { Line } from "@/lib/requests";
 import saved from "@/sample/playground.json";
 import { Mark, Try } from "./request-detail";
 import { SmallRoute, Stop } from "./route";
@@ -150,6 +151,9 @@ function SidePicker({
   );
 }
 
+/** The backup has a colour of its own, so that a fallback is a change of line here as well. */
+const lineFor = (model: string): Line => (model === "mock/echo" ? "backup" : "mock");
+
 const nameOf = (model: string) => MODELS.find((one) => `mock/${one.model}` === model)!.name;
 
 function Result({ index, run }: { index: number; run: Run | null }) {
@@ -170,9 +174,9 @@ function Result({ index, run }: { index: number; run: Run | null }) {
       <p className="text-muted">
         {result ? `${duration(result.latency_ms)} in total` : asking ? "Waiting for the answer" : "Pausing before the next try"}
       </p>
-      {result && <SmallRoute request={result} drawn />}
+      {result && <SmallRoute request={result} drawn lineFor={lineFor} />}
       <ol className="steps">
-        <li className="step step-mock">
+        <li className={`step step-${lineFor(attempts[0]?.model ?? asking ?? "")}`}>
           <Mark>
             <circle className="stop-app" cx={12} cy={12} r={7} />
           </Mark>
@@ -182,8 +186,9 @@ function Result({ index, run }: { index: number; run: Run | null }) {
           <Try
             key={position}
             attempt={attempt}
-            nextModel={attempts[position + 1]?.model ?? (result ? undefined : attempt.model)}
+            nextModel={attempts[position + 1]?.model ?? (result ? undefined : (asking ?? attempt.model))}
             name={`\u201c${nameOf(attempt.model)}\u201d`}
+            lineFor={lineFor}
           />
         ))}
         {!result && (

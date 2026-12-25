@@ -5,6 +5,8 @@ import type { Overview } from "@/lib/overview";
 export function Speed({ overview }: { overview: Overview }) {
   const { p50_ms: half, p95_ms: most, slowest_ms: slowest, cached_p50_ms: cached } = overview;
   if (half === null || most === null || slowest === null) return null;
+  // At the ends of the line, labels stay inside it.
+  const anchor = (ms: number) => (ms / slowest < 0.08 ? "start" : ms / slowest > 0.92 ? "end" : "middle");
   const at = (ms: number) => `${2 + (ms / Math.max(slowest, 1)) * 96}%`;
   return (
     <>
@@ -13,16 +15,16 @@ export function Speed({ overview }: { overview: Overview }) {
         {cached !== null && <circle className="speed-cache" cx={at(cached)} cy="62" r="8" />}
         <circle className="stop-app" cx={at(half)} cy="62" r="8" />
         <circle className="stop-app" cx={at(most)} cy="62" r="8" />
-        <text className="map-label" x={at(half)} y="20" textAnchor="middle">
+        <text className="map-label" x={at(half)} y="20" textAnchor={anchor(half)}>
           {duration(half)}
         </text>
-        <text className="map-note" x={at(half)} y="41" textAnchor="middle">
+        <text className="map-note" x={at(half)} y="41" textAnchor={anchor(half)}>
           half
         </text>
-        <text className="map-label" x={at(most)} y="98" textAnchor="middle">
+        <text className="map-label" x={at(most)} y="98" textAnchor={anchor(most)}>
           {duration(most)}
         </text>
-        <text className="map-note" x={at(most)} y="119" textAnchor="middle">
+        <text className="map-note" x={at(most)} y="119" textAnchor={anchor(most)}>
           95%
         </text>
         {cached !== null && (
@@ -38,7 +40,10 @@ export function Speed({ overview }: { overview: Overview }) {
       </svg>
       <p className="mt-4 text-muted">
         Half of the requests were done within {duration(half)}, and 95% within {duration(most)}. The slowest took{" "}
-        {duration(slowest)}.{cached !== null && ` Answers from the cache typically took ${duration(cached)}.`}
+        {duration(slowest)}.{" "}
+        {cached === null
+          ? "This counts every request. None was answered from the cache."
+          : `This counts every request, including those answered from the cache, which typically took ${duration(cached)}.`}
       </p>
     </>
   );

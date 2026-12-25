@@ -1,7 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { useReady } from "@/lib/browser";
+import { time } from "@/lib/format";
 import { CODE } from "@/lib/links";
+import type { Loaded } from "@/lib/live";
+import { useBase } from "@/lib/site";
 
 export type PageName = "Overview" | "Requests" | "Evaluations" | "Settings" | "Playground";
 
@@ -13,18 +17,32 @@ const PAGES: { name: PageName; href: string }[] = [
   { name: "Playground", href: "/playground" },
 ];
 
-export function Header({ current }: { current: PageName }) {
+/** With `live` it is about the real gateway, and otherwise about the sample. */
+export function Header({
+  current,
+  live,
+}: {
+  current: PageName;
+  live?: { loaded: Loaded | null; logOut: (() => Promise<void>) | null };
+}) {
+  const base = useBase();
+  // The playground with real models comes later.
+  const pages = live ? PAGES.filter(({ name }) => name !== "Playground") : PAGES;
   return (
     <header>
       <a className="skip-link" href="#content">
         Skip to the content
       </a>
-      <p className="notice">
-        <strong>Sample data, not live.</strong> Speeds, costs and answers are simulated and say nothing about
-        Gemini or Groq.
-      </p>
+      {live ? (
+        <LiveBar {...live} />
+      ) : (
+        <p className="notice">
+          <strong>Sample data, not live.</strong> Speeds, costs and answers are simulated and say nothing about
+          Gemini or Groq. <a href="/admin">Admin login</a>
+        </p>
+      )}
       <div className="page top-bar">
-        <a className="wordmark" href="/">
+        <a className="wordmark" href={base || "/"}>
           <svg viewBox="0 0 34 20" aria-hidden="true" focusable="false">
             <path className="line line-gemini" d="M4 5H13" />
             <path className="line line-groq" d="M13 5L23 15H31" />
@@ -34,9 +52,9 @@ export function Header({ current }: { current: PageName }) {
         </a>
         <nav aria-label="Pages">
           <ul>
-            {PAGES.map(({ name, href }) => (
+            {pages.map(({ name, href }) => (
               <li key={name}>
-                <a className="tab" href={href} aria-current={name === current ? "page" : undefined}>
+                <a className="tab" href={base && href === "/" ? base : `${base}${href}`} aria-current={name === current ? "page" : undefined}>
                   {name}
                 </a>
               </li>
@@ -51,6 +69,30 @@ export function Header({ current }: { current: PageName }) {
         </div>
       </div>
     </header>
+  );
+}
+
+/** Says how old the page is. It never reloads by itself, because that would keep the database awake. */
+function LiveBar({ loaded, logOut }: { loaded: Loaded | null; logOut: (() => Promise<void>) | null }) {
+  const [problem, setProblem] = useState(false);
+  return (
+    <div className="notice live-bar">
+      <p>
+        <strong>Live.</strong> {loaded ? `Loaded at ${time(loaded.at)}.` : "Your own gateway."}
+        {problem && " Logging out did not work: the gateway does not answer."}
+      </p>
+      {loaded && (
+        <button type="button" disabled={loaded.busy} onClick={loaded.refresh}>
+          {loaded.busy ? "Loading" : "Refresh"}
+        </button>
+      )}
+      {logOut && (
+        <button type="button" onClick={() => logOut().then(() => setProblem(false), () => setProblem(true))}>
+          Log out
+        </button>
+      )}
+      <a href="/">Sample data</a>
+    </div>
   );
 }
 

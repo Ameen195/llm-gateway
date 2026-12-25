@@ -59,9 +59,15 @@ test.describe("Overview", () => {
     });
   }
 
+  test("says that the times include cached answers", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByText("This counts every request, including those answered from the cache")).toBeVisible();
+  });
+
   test("each hour can be chosen with the keyboard", async ({ page }) => {
     await page.goto("/");
     const slider = page.getByRole("slider", { name: "Hour" });
+    await expect(slider).toBeEnabled();
     await slider.focus();
     await page.keyboard.press("Home");
     await expect(page.locator(".activity-readout")).toContainText("23 to 24 hours ago:");
@@ -82,7 +88,7 @@ test.describe("Evaluations", () => {
   test("shows the bad prompt being caught, with the broken cases first", async ({ page }) => {
     await page.goto("/evaluations");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "A changed prompt broke 3 of 30 cases, so it was blocked",
+      "A changed prompt broke 3 of 30 test messages, so it was blocked",
     );
     const broken = page.locator(".broken > li");
     await expect(broken).toHaveCount(3);
@@ -150,6 +156,10 @@ test.describe("Playground", () => {
     await expect(first.getByRole("heading", { level: 2 })).toHaveText("“Always down” failed, so “Repeats you” answered");
     await expect(first.locator(".step")).toHaveCount(4);
     await expect(first.locator(".step").nth(2)).toContainText("Asked after a pause of");
+    // The backup has a line of its own.
+    const colours = await first.locator(".route .line").evaluateAll((all) => all.map((line) => getComputedStyle(line).stroke));
+    expect(colours[0]).toBe(colours[1]);
+    expect(colours[2]).not.toBe(colours[1]);
     await expect(second.getByTestId("answer-1")).toHaveText("One two three");
     await expect(second.getByRole("heading", { level: 2 })).toHaveText("Answered on the first try");
     expect(asked).toEqual([]);

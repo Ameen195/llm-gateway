@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import { count } from "@/lib/format";
 import { type Network, networkOf, type Overview } from "@/lib/overview";
 import type { Line } from "@/lib/requests";
+import { useBase } from "@/lib/site";
 
 /**
  * All requests of a period as one map. Each line is as thick as the number of requests that took it.
@@ -45,18 +47,22 @@ const TALL: Shape = {
   className: "network network-tall",
   size: [354, 566],
   down: true,
-  trunk: 172,
-  cache: 48,
-  gap: 108,
+  trunk: 158,
+  cache: 44,
+  gap: 124,
   thick: 52,
   start: 74,
   refuse: 112,
   split: 142,
   switch: 276,
   fail: 344,
-  turn: 34,
+  turn: 28,
   end: 482,
 };
+
+/** 1,234 becomes 1.2K, because there is little room between the lines of the narrow map. */
+const short = (requests: number) =>
+  requests.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
 type Point = [along: number, across: number];
 
@@ -71,13 +77,14 @@ export function NetworkMap({ overview }: { overview: Overview }) {
 }
 
 function Drawing({ shape, network, days, apps }: { shape: Shape; network: Network; days: number; apps: number }) {
+  const base = useBase();
   const { down } = shape;
   const thick = (requests: number) =>
     requests === 0 ? 0 : Math.max(3, (requests / Math.max(network.total, 1)) * shape.thick);
   const at = ([along, across]: Point) => (down ? `${across} ${along}` : `${along} ${across}`);
   const path = (points: Point[]) => `M${points.map(at).join("L")}`;
   const place = (along: number, across: number) => (down ? { x: across, y: along } : { x: along, y: across });
-  const link = (kind: string) => `/requests?days=${days}&show=${kind}`;
+  const link = (kind: string) => `${base}/requests?days=${days}&show=${kind}`;
 
   // Next to each other in the common line, with a small gap, as lines share a track on a real map.
   const strands: { key: string; line: Line | "cache" | "none"; requests: number; lane?: number }[] = [
@@ -117,7 +124,7 @@ function Drawing({ shape, network, days, apps }: { shape: Shape; network: Networ
           <Cross x={x} y={y} />
           <a href={link("failed")}>
             <text className="map-note" x={down ? x + 16 : x} y={down ? y + 5 : y + 30} textAnchor={down ? "start" : "middle"}>
-              {requests} refused
+              {count(requests)} refused
             </text>
           </a>
         </g>,
@@ -184,11 +191,9 @@ function Drawing({ shape, network, days, apps }: { shape: Shape; network: Networ
           <a href={link("fallback")}>
             <text className="map-note" {...label}>
               {down ? (
-                <>
-                  {requests} <tspan x={label.x} dy={18}>switched</tspan>
-                </>
+                `${short(requests)} switched`
               ) : (
-                `${requests} switched when ${lane.name} failed`
+                `${count(requests)} switched when ${lane.name} failed`
               )}
             </text>
           </a>
@@ -225,7 +230,7 @@ function Drawing({ shape, network, days, apps }: { shape: Shape; network: Networ
                 y={down ? tip.y + 26 : tip.y + 5}
                 textAnchor={down && outward < 0 ? "end" : "start"}
               >
-                {requests} {label}
+                {down ? short(requests) : count(requests)} {label}
               </text>
             </a>
           </g>,
@@ -242,12 +247,15 @@ function Drawing({ shape, network, days, apps }: { shape: Shape; network: Networ
   });
 
   const origin = place(shape.start, shape.trunk);
+  // As big as it needs to be for this many providers.
+  const more = (network.lanes.length - 2) * shape.gap;
+  const [wide, high] = [shape.size[0] + (down ? Math.max(0, more) : 0), shape.size[1] + (down ? 0 : Math.max(-shape.gap, more))];
   return (
-    <svg className={shape.className} viewBox={`0 0 ${shape.size[0]} ${shape.size[1]}`} role="group" aria-label="Where the requests went">
+    <svg className={shape.className} viewBox={`0 0 ${wide} ${high}`} role="group" aria-label="Where the requests went">
       {drawn}
       <Pill shape={shape} along={shape.start} across={shape.trunk} width={width} open />
       <text className="map-number" x={down ? origin.x : origin.x - 12} y={down ? 26 : shape.trunk - width / 2 - 46} textAnchor={down ? "middle" : "start"}>
-        {network.total} requests
+        {count(network.total)} requests
       </text>
       <text className="map-note" x={down ? origin.x : origin.x - 12} y={down ? 51 : shape.trunk - width / 2 - 23} textAnchor={down ? "middle" : "start"}>
         from {apps} {apps === 1 ? "app" : "apps"}
@@ -280,7 +288,7 @@ function Ending({
     <g>
       <Pill shape={shape} along={along} across={across} width={width} />
       <text className="map-number" x={x} y={y} textAnchor={anchor}>
-        {requests}
+        {count(requests)}
       </text>
       <text className="map-note" x={x} y={y + (shape.down ? 25 : 21)} textAnchor={anchor}>
         {children}

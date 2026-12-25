@@ -8,7 +8,7 @@ export type RequestDetail = components["schemas"]["RequestDetail"];
 export type Kind = "failed" | "cancelled" | "cached" | "fallback" | "retry" | "direct";
 
 /** Providers that have a line of their own on the map. */
-export type Line = "gemini" | "groq" | "mock" | "other";
+export type Line = "gemini" | "groq" | "mock" | "backup" | "other";
 
 const PROVIDERS: Record<string, string> = { gemini: "Gemini", groq: "Groq", mock: "Mock" };
 

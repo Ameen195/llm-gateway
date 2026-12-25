@@ -1,11 +1,12 @@
+import type { ReactNode } from "react";
 import type { components } from "@/lib/api-types";
 import { ago, count, exactMoney } from "@/lib/format";
 import { lineOf, modelName, providerOf } from "@/lib/requests";
 import saved from "@/sample/projects.json";
 import { Shell } from "./shell";
 
-type Project = components["schemas"]["ProjectSettings"];
-type Key = components["schemas"]["KeySettings"];
+export type Project = components["schemas"]["ProjectSettings"];
+export type Key = components["schemas"]["KeySettings"];
 
 // A backend test checks this file against the API's own models.
 const projects = saved.projects as unknown as Project[];
@@ -18,19 +19,29 @@ export function SettingsPage() {
         <h1 className="title">Settings</h1>
         <p className="statement">
           Each app is a project with its own keys, budget and way around a failing model. <strong>View only:</strong>{" "}
-          changing anything needs the admin login.
+          changing anything needs the <a href="/admin/settings">admin login</a>.
         </p>
       </div>
       <div className="page pb-20 pt-6">
         {projects.map((project) => (
-          <ProjectSection key={project.name} project={project} />
+          <ProjectSection key={project.name} project={project} asOf={asOf} />
         ))}
       </div>
     </Shell>
   );
 }
 
-function ProjectSection({ project }: { project: Project }) {
+/** What changes each setting. The sample has none of these. */
+export interface Editors {
+  budget: ReactNode;
+  fallbacks: ReactNode;
+  cache: ReactNode;
+  text: ReactNode;
+  key: (key: Key) => ReactNode;
+  newKey: ReactNode;
+}
+
+export function ProjectSection({ project, asOf, edit }: { project: Project; asOf: number; edit?: Editors }) {
   const id = `project-${project.name}`;
   const hours = project.cache_ttl_seconds === null ? null : project.cache_ttl_seconds / 3600;
   return (
@@ -43,13 +54,18 @@ function ProjectSection({ project }: { project: Project }) {
             {hours === null
               ? "Does not reuse answers"
               : `Reuses answers for ${hours} ${hours === 1 ? "hour" : "hours"}`}
+            {edit?.cache}
           </li>
-          <li>{project.saves_text ? "Saves questions and answers for 7 days" : "Does not save questions or answers"}</li>
+          <li>
+            {project.saves_text ? "Saves questions and answers for 7 days" : "Does not save questions or answers"}
+            {edit?.text}
+          </li>
         </ul>
       </div>
       <div className="project-settings">
         <h3>Budget</h3>
         <Budget project={project} />
+        {edit?.budget}
 
         <h3>If a model fails</h3>
         {project.fallbacks.length === 0 ? (
@@ -73,13 +89,15 @@ function ProjectSection({ project }: { project: Project }) {
             ))}
           </ul>
         )}
+        {edit?.fallbacks}
 
         <h3>Keys</h3>
         <ul className="keys">
           {project.keys.map((key) => (
-            <KeyRow key={key.prefix} value={key} />
+            <KeyRow key={key.prefix} value={key} asOf={asOf} edit={edit?.key(key)} />
           ))}
         </ul>
+        {edit?.newKey}
       </div>
     </section>
   );
@@ -127,7 +145,7 @@ function Budget({ project }: { project: Project }) {
   );
 }
 
-function KeyRow({ value }: { value: Key }) {
+function KeyRow({ value, asOf, edit }: { value: Key; asOf: number; edit?: ReactNode }) {
   const revoked = value.revoked_at !== null;
   return (
     <li className={revoked ? "key key-revoked" : "key"}>
@@ -139,6 +157,7 @@ function KeyRow({ value }: { value: Key }) {
         {!revoked && value.evals && ", may run evaluations"}
       </span>
       <span className="text-muted">Created {ago(asOf - Date.parse(value.created_at))}</span>
+      {!revoked && edit}
     </li>
   );
 }

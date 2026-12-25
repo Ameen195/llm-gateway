@@ -3,6 +3,7 @@ import { addressWith, go } from "@/lib/browser";
 import { ago, clock, count, duration, money } from "@/lib/format";
 import {
   type Attempt,
+  type Line,
   lineOf,
   modelName,
   problem,
@@ -122,11 +123,13 @@ export function Try({
   attempt,
   nextModel,
   name,
+  lineFor = lineOf,
 }: {
   attempt: Attempt;
   nextModel: string | undefined;
   /** What to call the model, if not by its provider. */
   name?: string;
+  lineFor?: (model: string) => Line;
 }) {
   const provider = name ?? providerOf(attempt.model);
   const title =
@@ -136,7 +139,7 @@ export function Try({
         ? `The app hung up while ${provider} was answering`
         : problem(attempt.error_code, provider);
   return (
-    <li className={nextModel ? `step step-${lineOf(nextModel)}` : "step"}>
+    <li className={nextModel ? `step step-${lineFor(nextModel)}` : "step"}>
       <Mark>
         <Stop status={attempt.status} x={12} y={12} size={9} />
       </Mark>
