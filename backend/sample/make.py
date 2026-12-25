@@ -13,7 +13,10 @@ import asyncio
 import json
 import random
 import sys
+import tomllib
+import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -29,23 +32,42 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from app.admin.requests import RequestDetail, load_request
+from app.admin.evals import load_comparison, load_runs
+from app.admin.overview import Days, load_overview
+from app.admin.projects import load_projects
+from app.admin.requests import RequestDetail, RequestSummary, load_request
+from app.admin.shown import Shown
 from app.core.auth import create_key
 from app.main import create_app
+from app.providers.base import ChatRequest
 from app.providers.catalog import Catalog, load_catalog
+from app.providers.mock import MockProvider
 from app.services.log_writer import TEXT_RETENTION_DAYS
+from gateway import read_cases, read_prompt
 from sample import conversations as said
 from sample.conversations import Conversation
 from tests.conftest import make_settings, migrated_temporary_database
 from tests.servers import serve
 
-OUTPUT = Path(__file__).parent.parent.parent / "frontend" / "src" / "sample" / "requests.json"
+BACKEND = Path(__file__).parent.parent
+OUTPUT = BACKEND.parent / "frontend" / "src" / "sample"
+MOCK_REPLIES = BACKEND.parent / "frontend" / "tests" / "mock-replies.json"
+SUPPORT = BACKEND / "evals" / "support"
 
 LITE, HELIUM = "gemini/gemini-3.5-flash-lite", "gemini/gemini-helium"
 SMALL, LARGE = "groq/openai/gpt-oss-20b", "groq/openai/gpt-oss-120b"
 FALLBACKS = {LITE: [SMALL], HELIUM: [LARGE]}
 
 MINUTE, HOUR, DAY = 60.0, 3_600.0, 86_400.0
+
+# Days since a project was created, and its monthly budget in dollars.
+FIRST_USED: dict[str, tuple[int, str | None]] = {
+    "support-chat": (171, "0.25"),
+    "shop-search": (98, None),
+    "newsletter": (41, "0.05"),
+}
+# For the tests only. The page has to show it as text.
+SCRIPT = "<script>document.title = 'This ran'</script> <b>bold</b>"
 
 
 @dataclass
@@ -237,10 +259,7 @@ EXAMPLES = [
     Sent("support-chat", LITE, said.RETRY, 9 * MINUTE, ["503"], stream=True, example="retry"),
 ]
 CACHED_EXAMPLE = Sent("support-chat", LITE, said.CACHED, 13 * MINUTE, example="cached")
-UNSAFE = [
-    Sent("support-chat", LITE, said.UNSAFE, 17 * MINUTE),
-    Sent("support-chat", said.UNSAFE_MODEL, said.SUPPORT_REPEATED[1], 21 * MINUTE),
-]
+MISSPELLED = Sent("shop-search", said.MISSPELLED_MODEL, said.SEARCH_REPEATED[0], 21 * MINUTE)
 
 
 @dataclass
@@ -317,11 +336,33 @@ async def make(database_url: str) -> dict[str, Any]:
                         for second in (1, 0.4)
                     )
                 )
-                await sender.send_in_order(client, [*EXAMPLES, CACHED_EXAMPLE, *UNSAFE])
+                await sender.send_in_order(client, [*EXAMPLES, CACHED_EXAMPLE, MISSPELLED])
                 await sender.send_in_order(client, outage(dice))
             await app.state.log_writer.settled()
             now = datetime.now(UTC)
-            return await _collect(engine, sender.sent, now)
+            files = {
+                "requests": await _requests(engine, sender.sent, now),
+                "overview": await _overview(engine, now),
+                "examples": {},
+                "projects": await _projects(engine, now),
+            }
+            # The first page shows only these three, so it does not have to load all of them.
+            made = files["requests"]
+            files["examples"] = {
+                name: next(
+                    {
+                        key: value
+                        for key, value in request.items()
+                        if key in RequestSummary.model_fields
+                    }
+                    for request in made["requests"]
+                    if request["id"] == example
+                )
+                for name, example in made["examples"].items()
+            }
+            # Last, so that these requests are not among the apps' own.
+            files["evaluations"] = await _evaluations(engine, url, now)
+            return {"captured_at": now.isoformat(), "files": files}
 
 
 async def _set_up(engine: AsyncEngine) -> None:
@@ -340,7 +381,7 @@ async def _set_up(engine: AsyncEngine) -> None:
         await connection.execute(text("UPDATE api_keys SET requests_per_minute = 60000"))
 
 
-async def _collect(engine: AsyncEngine, sent: dict[str, Sent], now: datetime) -> dict[str, Any]:
+async def _requests(engine: AsyncEngine, sent: dict[str, Sent], now: datetime) -> dict[str, Any]:
     async with engine.begin() as connection:
         for request_id, request in sent.items():
             await connection.execute(
@@ -367,11 +408,138 @@ async def _collect(engine: AsyncEngine, sent: dict[str, Sent], now: datetime) ->
         for request in found
         if sent[request.request_id].example
     }
+    return {"examples": examples, "requests": _json(found)}
+
+
+async def _overview(engine: AsyncEngine, now: datetime) -> dict[str, Any]:
+    periods: tuple[Days, ...] = (1, 7, 30)
+    return {"periods": _json([await load_overview(engine, days, now) for days in periods])}
+
+
+async def _projects(engine: AsyncEngine, now: datetime) -> dict[str, Any]:
+    """Give the projects the settings of apps that have been in use for a while."""
+    await create_key(engine, "support-chat", evals=True)
+    await create_key(engine, "support-chat")
+    keys = [
+        # project, days old, requests a minute, days since it was revoked
+        ("support-chat", 64, 120, None),
+        ("support-chat", 12, 60, None),
+        ("support-chat", 171, 60, 64),
+        ("shop-search", 98, 300, None),
+        ("newsletter", 41, 20, None),
+    ]
+    async with engine.begin() as connection:
+        ids = {
+            name: list(
+                await connection.scalars(
+                    text(
+                        "SELECT api_keys.id FROM api_keys JOIN projects ON projects.id = project_id"
+                        " WHERE name = :name ORDER BY api_keys.id"
+                    ),
+                    {"name": name},
+                )
+            )
+            for name in FIRST_USED
+        }
+        for name, age, per_minute, revoked in keys:
+            await connection.execute(
+                text(
+                    "UPDATE api_keys SET created_at = :created, revoked_at = :revoked,"
+                    " requests_per_minute = :per_minute WHERE id = :id"
+                ),
+                {
+                    "id": ids[name].pop(0),
+                    "created": now - timedelta(days=age),
+                    "revoked": None if revoked is None else now - timedelta(days=revoked),
+                    "per_minute": per_minute,
+                },
+            )
+        for name, (age, budget) in FIRST_USED.items():
+            await connection.execute(
+                text(
+                    "UPDATE projects SET created_at = :created, monthly_budget_usd = :budget"
+                    " WHERE name = :name"
+                ),
+                {"created": now - timedelta(days=age), "budget": budget, "name": name},
+            )
+    return {"projects": _json(await load_projects(engine, now))}
+
+
+async def _evaluations(engine: AsyncEngine, url: str, now: datetime) -> dict[str, Any]:
+    """The prompt that is in use, and the bad change that CI refused. Both really run."""
+    key = await create_key(engine, "support-chat", evals=True)
+    old_prompt, new_prompt = (read_prompt(SUPPORT / f"{n}.toml") for n in ("prompt", "bad-prompt"))
+    client = httpx.AsyncClient(base_url=f"{url}/v1/evals", timeout=60)
+    client.headers["Authorization"] = f"Bearer {key}"
+    runs = []
+    async with client:
+        async with engine.begin() as connection:
+            await connection.execute(text("UPDATE api_keys SET requests_per_minute = 60000"))
+        dataset = await client.post("/datasets", json=read_cases(SUPPORT / "cases.csv"))
+        for prompt in (old_prompt, new_prompt):
+            saved = await client.post("/prompts", json=prompt)
+            started = await client.post(
+                "/runs",
+                json={
+                    name: {"name": reply.json()["name"], "version": reply.json()["version"]}
+                    for name, reply in (("prompt", saved), ("dataset", dataset))
+                },
+            )
+            runs.append(run := uuid.UUID(started.raise_for_status().json()["id"]))
+            while (await client.get(f"/runs/{run}")).json()["status"] != "finished":  # noqa: ASYNC110
+                await asyncio.sleep(0.1)
+    async with engine.begin() as connection:
+        for run, minutes in zip(runs, (184, 183), strict=True):
+            await connection.execute(
+                text("UPDATE eval_runs SET created_at = :time WHERE id = :id"),
+                {"time": now - timedelta(minutes=minutes), "id": run},
+            )
     return {
-        "captured_at": now.isoformat(),
-        "examples": examples,
-        "requests": [request.model_dump(mode="json") for request in found],
+        "runs": _json(await load_runs(engine)),
+        "comparison": _json([await load_comparison(engine, *runs)])[0],
     }
+
+
+async def mock_replies() -> list[dict[str, Any]]:
+    """What the real mock says. A browser test checks that the page's own copy says the same."""
+    rules = triage_rules()
+    questions = [
+        "My parcel has not arrived.",
+        "I was charged twice, and the app is slow!",
+        "Do you sell gift cards?",
+        "  Two   spaces\nand a new line ",
+        "Paid with 100% cr\u00e9dit \U0001f642",
+        SCRIPT,
+    ]
+    examples = []
+    for model in ("echo", "triage"):
+        for instructions in (rules, "- parcels: parcel, courier", ""):
+            for question in questions:
+                messages = [
+                    *([{"role": "system", "content": instructions}] if instructions else []),
+                    {"role": "user", "content": question},
+                ]
+                request = ChatRequest(model=f"mock/{model}", messages=messages)
+                reply = await MockProvider().complete(request, model)
+                examples.append(
+                    {
+                        "model": model,
+                        "instructions": instructions,
+                        "question": question,
+                        "reply": reply["choices"][0]["message"]["content"],
+                        "output_tokens": reply["usage"]["completion_tokens"],
+                    }
+                )
+    return examples
+
+
+def triage_rules() -> str:
+    prompt = tomllib.loads((SUPPORT / "prompt.toml").read_text(encoding="utf-8"))
+    return str(prompt["messages"][0]["content"]).strip()
+
+
+def _json(shown: Sequence[Shown]) -> list[Any]:
+    return [item.model_dump(mode="json") for item in shown]
 
 
 def summary(requests: list[RequestDetail]) -> dict[str, int]:
@@ -390,17 +558,28 @@ def summary(requests: list[RequestDetail]) -> dict[str, int]:
 def main() -> None:
     with migrated_temporary_database() as url:
         data = asyncio.run(make(url))
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    # One request on each line, so that a change can be read.
-    lines = ",\n".join(json.dumps(r, ensure_ascii=False) for r in data["requests"])
-    OUTPUT.write_text(
-        f'{{"captured_at": {json.dumps(data["captured_at"])},\n'
-        f'"examples": {json.dumps(data["examples"])},\n"requests": [\n{lines}\n]}}\n',
-        encoding="utf-8",
-        newline="\n",
-    )
-    requests = [RequestDetail.model_validate(request) for request in data["requests"]]
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    for name, content in data["files"].items():
+        # All of it was made at the same moment, so the page can move all of it by the same amount.
+        write(OUTPUT / f"{name}.json", {"captured_at": data["captured_at"], **content})
+    write(OUTPUT / "playground.json", {"rules": triage_rules()})
+    write(MOCK_REPLIES, {"replies": asyncio.run(mock_replies())})
+    requests = [
+        RequestDetail.model_validate(request) for request in data["files"]["requests"]["requests"]
+    ]
     sys.stdout.write(f"{len(requests)} requests: {summary(requests)}\n")
+
+
+def write(path: Path, content: dict[str, Any]) -> None:
+    """Each item of a list on a line of its own, so that a change can be read."""
+    parts = []
+    for name, value in content.items():
+        if isinstance(value, list):
+            lines = ",\n".join(json.dumps(item, ensure_ascii=False) for item in value)
+            parts.append(f"{json.dumps(name)}: [\n{lines}\n]")
+        else:
+            parts.append(f"{json.dumps(name)}: {json.dumps(value, ensure_ascii=False)}")
+    path.write_text("{\n" + ",\n".join(parts) + "\n}\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

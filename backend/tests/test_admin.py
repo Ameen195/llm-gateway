@@ -1,0 +1,279 @@
+"""The dashboard's other views: the overview, projects and evaluations, and their sample data."""
+
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+
+from app.admin.evals import Comparison, RunSummary
+from app.admin.overview import Overview, load_overview
+from app.admin.projects import ProjectSettings
+from app.core.auth import create_key, revoke_key
+from sample.make import mock_replies, triage_rules
+from tests.conftest import Gateway
+from tests.test_admin_requests import FRONTEND, gateway, get
+from tests.test_evals import HELLO, add_dataset, add_prompt, allow_evals, api, until
+from tests.test_request_logging import ask, send
+
+__all__ = ["gateway"]  # The fixture: a database of its own for each test.
+
+COST = Decimal("0.000011")  # Of one call to the fake provider.
+
+
+async def age(gateway: Gateway, **ago: Any) -> None:
+    """Move every request that has not been moved yet."""
+    await gateway.logs()
+    async with gateway.app.state.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE request_logs SET started_at = :time"
+                " WHERE started_at > now() - interval '10 minutes'"
+            ),
+            {"time": datetime.now(UTC) - timedelta(**ago)},
+        )
+
+
+# --- Overview ------------------------------------------------------------------------------------
+
+
+async def test_every_kind_of_request_is_counted_once(gateway: Gateway) -> None:
+    await gateway.fall_back(ok=["groq/ok"])
+    await gateway.cache()
+    gateway.upstream.plan = {"ok": ["500", "500", "ok", "500", "ok"]}
+    await send(gateway, ask("gemini/ok", content="fallback"))
+    await send(gateway, ask("gemini/ok", content="retry"))
+    for _ in range(3):
+        await send(
+            gateway, ask("gemini/ok", content="first try, then the cache twice", temperature=0)
+        )
+    await send(gateway, ask("gemini/400"))
+    await send(gateway, ask("gemini/not-a-model"))
+    await gateway.logs()
+
+    found = await get(gateway, "/overview")
+    assert found["days"] == 1
+    assert found["requests"] == 7
+    assert {(r["asked"], r["ended_at"], r["kind"]): r["requests"] for r in found["routes"]} == {
+        ("gemini", "groq", "fallback"): 1,
+        ("gemini", "gemini", "retry"): 1,
+        ("gemini", "gemini", "direct"): 1,
+        ("gemini", "gemini", "cached"): 2,
+        ("gemini", "gemini", "failed"): 1,
+        (None, None, "failed"): 1,
+    }
+    assert Decimal(found["cost_usd"]) == 3 * COST
+    assert Decimal(found["saved_usd"]) == 2 * COST
+    assert found["unknown_costs"] == 0
+    assert found["p50_ms"] <= found["p95_ms"] <= found["slowest_ms"]
+    [project] = found["projects"]
+    assert (project["requests"], project["cached"], project["failed"]) == (7, 2, 2)
+    assert found["bars"][-1] == {
+        "requests": 7,
+        "cached": 2,
+        "failed": 2,
+        "cost_usd": str(found["cost_usd"]),
+    }
+
+
+async def test_only_the_period_counts(gateway: Gateway) -> None:
+    for ago in ({"days": 40}, {"days": 20}, {"days": 3}, {"hours": 5, "minutes": 30}):
+        await send(gateway, ask("gemini/ok"))
+        await age(gateway, **ago)
+    for days, requests, bars in ((1, 1, 24), (7, 2, 7), (30, 3, 30)):
+        found = await get(gateway, "/overview", days=days)
+        assert found["requests"] == requests
+        assert len(found["bars"]) == bars
+        assert sum(bar["requests"] for bar in found["bars"]) == requests
+    # 5.5 hours ago is in the sixth hour from the end.
+    day = await get(gateway, "/overview", days=1)
+    assert [bar["requests"] for bar in day["bars"]].index(1) == 18
+    await get(gateway, "/overview", expect=400, days=2)
+
+
+async def test_a_request_at_the_very_edge_has_a_bar(gateway: Gateway) -> None:
+    await send(gateway, ask("gemini/ok"))
+    [row] = await gateway.logs()
+    engine = gateway.app.state.engine
+    newest = await load_overview(engine, 1, row.started_at)
+    assert newest.bars[-1].requests == 1
+    oldest = await load_overview(
+        engine, 1, row.started_at + timedelta(days=1) - timedelta(milliseconds=1)
+    )
+    assert oldest.bars[0].requests == 1
+
+
+async def test_a_gateway_without_requests(gateway: Gateway) -> None:
+    found = await get(gateway, "/overview", days=30)
+    assert (found["requests"], found["cost_usd"], found["p50_ms"]) == (0, "0", None)
+    assert (found["routes"], found["projects"]) == ([], [])
+
+
+async def test_unknown_prices_are_not_shown_as_free(gateway: Gateway) -> None:
+    await send(gateway, ask("gemini/ok"))
+    await send(gateway, ask("gemini/unpriced"))
+    await gateway.logs()
+    found = await get(gateway, "/overview")
+    assert (Decimal(found["cost_usd"]), found["unknown_costs"]) == (COST, 1)
+
+
+# --- Projects ------------------------------------------------------------------------------------
+
+
+async def test_projects_with_everything_that_is_set(gateway: Gateway) -> None:
+    await gateway.fall_back(ok=["groq/ok", "mock/echo"])
+    await gateway.budget("5")
+    await gateway.cache(hours=2)
+    await send(gateway, ask("gemini/ok", max_tokens=10))
+    await gateway.logs()
+    engine = gateway.app.state.engine
+    old = await create_key(engine, "empty")
+    await revoke_key(engine, old[:11])
+    new = await create_key(engine, "empty", evals=True)
+
+    empty, used = await get(gateway, "/projects")
+    assert empty["name"] == "empty"
+    assert (empty["monthly_budget_usd"], empty["spent_usd"], empty["fallbacks"]) == (None, "0", [])
+    assert [(k["prefix"], k["evals"], k["revoked_at"] is None) for k in empty["keys"]] == [
+        (new[:11], True, True),
+        (old[:11], False, False),
+    ]
+    assert (Decimal(used["monthly_budget_usd"]), Decimal(used["spent_usd"])) == (Decimal(5), COST)
+    assert used["cache_ttl_seconds"] == 7200
+    assert used["fallbacks"] == [{"model": "gemini/ok", "then": ["groq/ok", "mock/echo"]}]
+
+
+async def test_no_key_hash_or_cache_secret_is_ever_shown(gateway: Gateway) -> None:
+    await gateway.cache()
+    shown = json.dumps(await get(gateway, "/projects"))
+    async with gateway.app.state.engine.connect() as connection:
+        [key_hash] = await connection.scalars(text("SELECT key_hash FROM api_keys"))
+        [secret] = await connection.scalars(text("SELECT cache_secret FROM projects"))
+    assert gateway.key[:11] in shown
+    for private in (gateway.key, key_hash, secret):
+        assert private not in shown
+
+
+# --- Evaluations ---------------------------------------------------------------------------------
+
+
+async def two_runs(gateway: Gateway) -> tuple[str, str]:
+    """The first prompt passes every case. The second one breaks the last case."""
+    await allow_evals(gateway)
+    dataset = await add_dataset(gateway, HELLO, HELLO, {"type": "contains", "value": "Hello"})
+    runs = []
+    for model in ("gemini/ok", "gemini/unique"):
+        prompt = await add_prompt(gateway, model)
+        started = await api(
+            gateway, "POST", "/runs", {"prompt": prompt, "dataset": dataset}, expect=201
+        )
+        await until(gateway, started["id"], "finished")
+        runs.append(started["id"])
+    return runs[0], runs[1]
+
+
+async def test_two_runs_next_to_each_other(gateway: Gateway) -> None:
+    old, new = await two_runs(gateway)
+    newest, first = await get(gateway, "/evals/runs")
+    assert (newest["id"], first["id"]) == (new, old)
+    assert (first["prompt"], first["prompt_version"], first["model"]) == ("greeter", 1, "gemini/ok")
+    assert (first["score"]["passed"], first["score"]["total"]) == (3, 3)
+
+    found = await get(gateway, "/evals/compare", old=old, new=new)
+    assert (found["old"], found["new"]) == (first, newest)
+    assert (found["worse"], found["better"], found["could_be_chance"]) == (3, 0, True)
+    case = found["cases"][0]
+    assert case["input"] == "person 1"
+    assert case["checks"] == [{"type": "exact", "value": "Hello there"}]
+    assert case["old"] == {"passed": True, "answer": "Hello there"}
+    assert case["new"]["passed"] is False
+    assert case["new"]["answer"].startswith("Answer ")
+    assert found["old_messages"] == [{"role": "user", "content": "Greet {{input}}"}]
+
+
+async def test_what_got_worse_comes_first(gateway: Gateway) -> None:
+    old, new = await two_runs(gateway)
+    # Only the last case got worse, and the first one got better.
+    async with gateway.app.state.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE eval_results SET status = CASE WHEN run_id = :old"
+                " THEN CASE name WHEN 'case-1' THEN 'failed' ELSE 'passed' END"
+                " ELSE CASE name WHEN 'case-3' THEN 'failed' ELSE 'passed' END END"
+                " FROM dataset_cases WHERE dataset_cases.id = case_id"
+            ),
+            {"old": uuid.UUID(old)},
+        )
+    found = await get(gateway, "/evals/compare", old=old, new=new)
+    assert [case["name"] for case in found["cases"]] == ["case-3", "case-1", "case-2"]
+    assert (found["worse"], found["better"]) == (1, 1)
+
+
+async def test_runs_that_cannot_be_compared(gateway: Gateway) -> None:
+    old, _ = await two_runs(gateway)
+    await get(gateway, "/evals/compare", expect=404, old=old, new=uuid.uuid4())
+    await allow_evals(gateway)  # A key of another project.
+    prompt, dataset = await add_prompt(gateway), await add_dataset(gateway, HELLO)
+    other = await api(gateway, "POST", "/runs", {"prompt": prompt, "dataset": dataset}, expect=201)
+    await until(gateway, other["id"], "finished")
+    await get(gateway, "/evals/compare", expect=404, old=old, new=other["id"])
+
+
+# --- The sample ----------------------------------------------------------------------------------
+
+
+def sample(name: str) -> Any:
+    return json.loads((FRONTEND / f"src/sample/{name}.json").read_text(encoding="utf-8"))
+
+
+def test_all_samples_were_made_together() -> None:
+    names = ("requests", "overview", "projects", "evaluations")
+    assert len({sample(name)["captured_at"] for name in names}) == 1
+
+
+def test_the_sample_overview_agrees_with_the_sample_requests() -> None:
+    made = datetime.fromisoformat(sample("overview")["captured_at"])
+    requests = sample("requests")["requests"]
+    for period in sample("overview")["periods"]:
+        found = Overview.model_validate(period)
+        since = made - timedelta(days=found.days)
+        inside = [r for r in requests if datetime.fromisoformat(r["started_at"]) > since]
+        assert found.requests == len(inside) == sum(route.requests for route in found.routes)
+        assert found.cost_usd == sum(Decimal(r["cost_usd"]) for r in inside)
+        assert found.requests == sum(bar.requests for bar in found.bars)
+
+
+def test_the_sample_projects() -> None:
+    projects = [ProjectSettings.model_validate(p) for p in sample("projects")["projects"]]
+    assert [project.name for project in projects] == ["newsletter", "shop-search", "support-chat"]
+    month = Overview.model_validate(sample("overview")["periods"][2])
+    assert {p.name: p.spent_usd for p in projects} == {p.name: p.cost_usd for p in month.projects}
+    for project in projects:
+        assert project.monthly_budget_usd is None or project.spent_usd < project.monthly_budget_usd
+
+
+def test_the_sample_evaluation_is_the_bad_prompt_being_caught() -> None:
+    found = Comparison.model_validate(sample("evaluations")["comparison"])
+    assert (found.worse, found.better, len(found.cases)) == (3, 0, 30)
+    assert [case.name for case in found.cases[:3]] == ["delivery-1", "delivery-2", "delivery-3"]
+    assert found.new.score is not None
+    assert found.new.score.passed == 27
+    runs = [RunSummary.model_validate(run) for run in sample("evaluations")["runs"]]
+    assert [run.id for run in runs] == [found.new.id, found.old.id]
+
+
+async def test_the_browsers_copy_of_the_mock_is_tested_with_real_replies() -> None:
+    assert sample("playground")["rules"] == triage_rules()
+    saved = json.loads((FRONTEND / "tests/mock-replies.json").read_text(encoding="utf-8"))
+    assert saved["replies"] == await mock_replies()
+
+
+@pytest.mark.parametrize("name", ["requests", "overview", "projects", "evaluations", "playground"])
+def test_visitors_see_no_code_in_the_sample(name: str) -> None:
+    """Such text is only in the tests, where the page has to show it safely."""
+    content = json.dumps(sample(name))
+    assert "<script" not in content
+    assert "<img" not in content

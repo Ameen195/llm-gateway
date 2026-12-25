@@ -137,8 +137,7 @@ def test_the_sample_data_is_what_the_api_would_send() -> None:
     assert not cached.attempts
     assert cached.cost_usd == 0
 
-    # Every kind of ending is there, and an answer that tries to be a script.
+    # Every kind of ending is there.
     assert {request.status for request in requests} == {"ok", "error", "cancelled"}
     codes = {a.error_code for request in requests for a in request.attempts}
     assert codes >= {"circuit_open", "provider_timeout", "provider_rate_limited"}
-    assert any(request.text and "<script>" in request.text.reply for request in requests)

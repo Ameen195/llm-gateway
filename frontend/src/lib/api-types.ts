@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Overview */
+        get: operations["read_overview_admin_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/requests": {
         parameters: {
             query?: never;
@@ -30,6 +47,57 @@ export interface paths {
         };
         /** Get Request */
         get: operations["get_request_admin_requests__request_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Projects */
+        get: operations["list_projects_admin_projects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/evals/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Runs */
+        get: operations["list_runs_admin_evals_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/evals/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare Runs */
+        get: operations["compare_runs_admin_evals_compare_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -67,10 +135,170 @@ export interface components {
             /** Cost Usd */
             cost_usd: string | null;
         };
+        /**
+         * Bar
+         * @description One hour or day of the period.
+         */
+        Bar: {
+            /** Requests */
+            requests: number;
+            /** Cached */
+            cached: number;
+            /** Failed */
+            failed: number;
+            /** Cost Usd */
+            cost_usd: string;
+        };
+        /** CaseCheck */
+        CaseCheck: {
+            /** Type */
+            type: string;
+            /** Value */
+            value: string;
+        };
+        /** CaseResult */
+        CaseResult: {
+            /** Passed */
+            passed: boolean | null;
+            /** Answer */
+            answer: string | null;
+        };
+        /** ComparedCase */
+        ComparedCase: {
+            /** Name */
+            name: string;
+            /** Input */
+            input: string;
+            /** Checks */
+            checks: components["schemas"]["CaseCheck"][];
+            old: components["schemas"]["CaseResult"];
+            new: components["schemas"]["CaseResult"];
+        };
+        /** Comparison */
+        Comparison: {
+            old: components["schemas"]["RunSummary"];
+            new: components["schemas"]["RunSummary"];
+            /** Old Messages */
+            old_messages: components["schemas"]["Message"][];
+            /** New Messages */
+            new_messages: components["schemas"]["Message"][];
+            /** Worse */
+            worse: number;
+            /** Better */
+            better: number;
+            /** Chance */
+            chance: number;
+            /** Could Be Chance */
+            could_be_chance: boolean;
+            /** Cases */
+            cases: components["schemas"]["ComparedCase"][];
+        };
+        /** @enum {integer} */
+        Days: 1 | 7 | 30;
+        /** FallbackChain */
+        FallbackChain: {
+            /** Model */
+            model: string;
+            /** Then */
+            then: string[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * KeySettings
+         * @description Never the key itself. Only its hash is stored, and that is not shown either.
+         */
+        KeySettings: {
+            /** Prefix */
+            prefix: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Requests Per Minute */
+            requests_per_minute: number;
+            /** Evals */
+            evals: boolean;
+        };
+        /** @enum {string} */
+        Kind: "direct" | "fallback" | "retry" | "cached" | "failed" | "cancelled";
+        /** Message */
+        Message: {
+            /** Role */
+            role: string;
+            /** Content */
+            content: string;
+        };
+        /** Overview */
+        Overview: {
+            days: components["schemas"]["Days"];
+            /** Requests */
+            requests: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /** Unknown Costs */
+            unknown_costs: number;
+            /** Saved Usd */
+            saved_usd: string;
+            /** P50 Ms */
+            p50_ms: number | null;
+            /** P95 Ms */
+            p95_ms: number | null;
+            /** Cached P50 Ms */
+            cached_p50_ms: number | null;
+            /** Slowest Ms */
+            slowest_ms: number | null;
+            /** Routes */
+            routes: components["schemas"]["RouteCount"][];
+            /** Bars */
+            bars: components["schemas"]["Bar"][];
+            /** Projects */
+            projects: components["schemas"]["ProjectUse"][];
+        };
+        /** ProjectSettings */
+        ProjectSettings: {
+            /** Name */
+            name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Monthly Budget Usd */
+            monthly_budget_usd: string | null;
+            /** Spent Usd */
+            spent_usd: string;
+            /** Reserved Usd */
+            reserved_usd: string;
+            /** Cache Ttl Seconds */
+            cache_ttl_seconds: number | null;
+            /** Saves Text */
+            saves_text: boolean;
+            /** Fallbacks */
+            fallbacks: components["schemas"]["FallbackChain"][];
+            /** Keys */
+            keys: components["schemas"]["KeySettings"][];
+        };
+        /** ProjectUse */
+        ProjectUse: {
+            /** Name */
+            name: string;
+            /** Requests */
+            requests: number;
+            /** Cached */
+            cached: number;
+            /** Failed */
+            failed: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /** Saved Usd */
+            saved_usd: string;
         };
         /** RequestDetail */
         RequestDetail: {
@@ -182,12 +410,76 @@ export interface components {
             /** Attempts */
             attempts: components["schemas"]["Attempt"][];
         };
+        /**
+         * RouteCount
+         * @description How many requests took the same way.
+         */
+        RouteCount: {
+            /** Asked */
+            asked: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            kind: components["schemas"]["Kind"];
+            /** Requests */
+            requests: number;
+        };
+        /** RunSummary */
+        RunSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Project */
+            project: string;
+            /** Prompt */
+            prompt: string | null;
+            /** Prompt Version */
+            prompt_version: number | null;
+            /** Model */
+            model: string | null;
+            /** Judge Model */
+            judge_model: string | null;
+            /** Dataset */
+            dataset: string;
+            /** Dataset Version */
+            dataset_version: number;
+            /** Status */
+            status: string;
+            /** Cases */
+            cases: number;
+            score: components["schemas"]["Score"] | null;
+            /** Errors */
+            errors: number;
+            /** Cost Usd */
+            cost_usd: string | null;
+            /** Interrupted Calls */
+            interrupted_calls: number | null;
+            /** Median Latency Ms */
+            median_latency_ms: number | null;
+        };
         /** SavedText */
         SavedText: {
             /** Prompt */
             prompt: string;
             /** Reply */
             reply: string;
+        };
+        /** Score */
+        Score: {
+            /** Passed */
+            passed: number;
+            /** Total */
+            total: number;
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -211,6 +503,37 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    read_overview_admin_overview_get: {
+        parameters: {
+            query?: {
+                days?: components["schemas"]["Days"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_requests_admin_requests_get: {
         parameters: {
             query?: {
@@ -260,6 +583,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RequestDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_projects_admin_projects_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSettings"][];
+                };
+            };
+        };
+    };
+    list_runs_admin_evals_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunSummary"][];
+                };
+            };
+        };
+    };
+    compare_runs_admin_evals_compare_get: {
+        parameters: {
+            query: {
+                old: string;
+                new: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparison"];
                 };
             };
             /** @description Validation Error */

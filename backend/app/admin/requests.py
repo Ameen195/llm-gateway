@@ -10,20 +10,17 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 from sqlalchemy import ColumnElement, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app.admin.shown import Shown
 from app.models import ApiKey, Project, RequestAttempt, RequestLog, RequestText
 
 PAGE_SIZE = 50
 
 
-class _Shown(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class Attempt(_Shown):
+class Attempt(Shown):
     """One provider call, or a model that was skipped because it kept failing."""
 
     model: str
@@ -37,7 +34,7 @@ class Attempt(_Shown):
     cost_usd: Decimal | None
 
 
-class RequestSummary(_Shown):
+class RequestSummary(Shown):
     id: uuid.UUID
     started_at: datetime
     project: str
@@ -60,7 +57,7 @@ class RequestSummary(_Shown):
     attempts: list[Attempt]
 
 
-class SavedText(_Shown):
+class SavedText(Shown):
     prompt: str
     reply: str
 
@@ -73,7 +70,7 @@ class RequestDetail(RequestSummary):
     text: SavedText | None
 
 
-class RequestPage(_Shown):
+class RequestPage(Shown):
     requests: list[RequestSummary]
     # Send this as `before` to get the next, older page. Null on the last one.
     next: str | None

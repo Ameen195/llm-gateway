@@ -5,6 +5,48 @@
     "version": "1"
   },
   "paths": {
+    "/admin/overview": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read Overview",
+        "operationId": "read_overview_admin_overview_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Days",
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/requests": {
       "get": {
         "tags": [
@@ -97,6 +139,109 @@
           }
         }
       }
+    },
+    "/admin/projects": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Projects",
+        "operationId": "list_projects_admin_projects_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectSettings"
+                  },
+                  "type": "array",
+                  "title": "Response List Projects Admin Projects Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/evals/runs": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Runs",
+        "operationId": "list_runs_admin_evals_runs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunSummary"
+                  },
+                  "type": "array",
+                  "title": "Response List Runs Admin Evals Runs Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/evals/compare": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Compare Runs",
+        "operationId": "compare_runs_admin_evals_compare_get",
+        "parameters": [
+          {
+            "name": "old",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Old"
+            }
+          },
+          {
+            "name": "new",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "New"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comparison"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -171,6 +316,214 @@
         "title": "Attempt",
         "description": "One provider call, or a model that was skipped because it kept failing."
       },
+      "Bar": {
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "cached": {
+            "type": "integer",
+            "title": "Cached"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "requests",
+          "cached",
+          "failed",
+          "cost_usd"
+        ],
+        "title": "Bar",
+        "description": "One hour or day of the period."
+      },
+      "CaseCheck": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "value"
+        ],
+        "title": "CaseCheck"
+      },
+      "CaseResult": {
+        "properties": {
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "passed",
+          "answer"
+        ],
+        "title": "CaseResult"
+      },
+      "ComparedCase": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "input": {
+            "type": "string",
+            "title": "Input"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CaseCheck"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "old": {
+            "$ref": "#/components/schemas/CaseResult"
+          },
+          "new": {
+            "$ref": "#/components/schemas/CaseResult"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "input",
+          "checks",
+          "old",
+          "new"
+        ],
+        "title": "ComparedCase"
+      },
+      "Comparison": {
+        "properties": {
+          "old": {
+            "$ref": "#/components/schemas/RunSummary"
+          },
+          "new": {
+            "$ref": "#/components/schemas/RunSummary"
+          },
+          "old_messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array",
+            "title": "Old Messages"
+          },
+          "new_messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array",
+            "title": "New Messages"
+          },
+          "worse": {
+            "type": "integer",
+            "title": "Worse"
+          },
+          "better": {
+            "type": "integer",
+            "title": "Better"
+          },
+          "chance": {
+            "type": "number",
+            "title": "Chance"
+          },
+          "could_be_chance": {
+            "type": "boolean",
+            "title": "Could Be Chance"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedCase"
+            },
+            "type": "array",
+            "title": "Cases"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "old",
+          "new",
+          "old_messages",
+          "new_messages",
+          "worse",
+          "better",
+          "chance",
+          "could_be_chance",
+          "cases"
+        ],
+        "title": "Comparison"
+      },
+      "Days": {
+        "type": "integer",
+        "enum": [
+          1,
+          7,
+          30
+        ]
+      },
+      "FallbackChain": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "then": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Then"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "then"
+        ],
+        "title": "FallbackChain"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -183,6 +536,299 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "KeySettings": {
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "title": "Prefix"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "requests_per_minute": {
+            "type": "integer",
+            "title": "Requests Per Minute"
+          },
+          "evals": {
+            "type": "boolean",
+            "title": "Evals"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prefix",
+          "created_at",
+          "revoked_at",
+          "requests_per_minute",
+          "evals"
+        ],
+        "title": "KeySettings",
+        "description": "Never the key itself. Only its hash is stored, and that is not shown either."
+      },
+      "Kind": {
+        "type": "string",
+        "enum": [
+          "direct",
+          "fallback",
+          "retry",
+          "cached",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "Message": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "Message"
+      },
+      "Overview": {
+        "properties": {
+          "days": {
+            "$ref": "#/components/schemas/Days"
+          },
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd"
+          },
+          "unknown_costs": {
+            "type": "integer",
+            "title": "Unknown Costs"
+          },
+          "saved_usd": {
+            "type": "string",
+            "title": "Saved Usd"
+          },
+          "p50_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50 Ms"
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Ms"
+          },
+          "cached_p50_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached P50 Ms"
+          },
+          "slowest_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slowest Ms"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/RouteCount"
+            },
+            "type": "array",
+            "title": "Routes"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/Bar"
+            },
+            "type": "array",
+            "title": "Bars"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectUse"
+            },
+            "type": "array",
+            "title": "Projects"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "days",
+          "requests",
+          "cost_usd",
+          "unknown_costs",
+          "saved_usd",
+          "p50_ms",
+          "p95_ms",
+          "cached_p50_ms",
+          "slowest_ms",
+          "routes",
+          "bars",
+          "projects"
+        ],
+        "title": "Overview"
+      },
+      "ProjectSettings": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "monthly_budget_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Budget Usd"
+          },
+          "spent_usd": {
+            "type": "string",
+            "title": "Spent Usd"
+          },
+          "reserved_usd": {
+            "type": "string",
+            "title": "Reserved Usd"
+          },
+          "cache_ttl_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Ttl Seconds"
+          },
+          "saves_text": {
+            "type": "boolean",
+            "title": "Saves Text"
+          },
+          "fallbacks": {
+            "items": {
+              "$ref": "#/components/schemas/FallbackChain"
+            },
+            "type": "array",
+            "title": "Fallbacks"
+          },
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/KeySettings"
+            },
+            "type": "array",
+            "title": "Keys"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "created_at",
+          "monthly_budget_usd",
+          "spent_usd",
+          "reserved_usd",
+          "cache_ttl_seconds",
+          "saves_text",
+          "fallbacks",
+          "keys"
+        ],
+        "title": "ProjectSettings"
+      },
+      "ProjectUse": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "cached": {
+            "type": "integer",
+            "title": "Cached"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd"
+          },
+          "saved_usd": {
+            "type": "string",
+            "title": "Saved Usd"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "requests",
+          "cached",
+          "failed",
+          "cost_usd",
+          "saved_usd"
+        ],
+        "title": "ProjectUse"
       },
       "RequestDetail": {
         "properties": {
@@ -551,6 +1197,195 @@
         ],
         "title": "RequestSummary"
       },
+      "RouteCount": {
+        "properties": {
+          "asked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asked"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asked",
+          "ended_at",
+          "kind",
+          "requests"
+        ],
+        "title": "RouteCount",
+        "description": "How many requests took the same way."
+      },
+      "RunSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "project": {
+            "type": "string",
+            "title": "Project"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "judge_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Model"
+          },
+          "dataset": {
+            "type": "string",
+            "title": "Dataset"
+          },
+          "dataset_version": {
+            "type": "integer",
+            "title": "Dataset Version"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Score"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errors": {
+            "type": "integer",
+            "title": "Errors"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "interrupted_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interrupted Calls"
+          },
+          "median_latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Latency Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "project",
+          "prompt",
+          "prompt_version",
+          "model",
+          "judge_model",
+          "dataset",
+          "dataset_version",
+          "status",
+          "cases",
+          "score",
+          "errors",
+          "cost_usd",
+          "interrupted_calls",
+          "median_latency_ms"
+        ],
+        "title": "RunSummary"
+      },
       "SavedText": {
         "properties": {
           "prompt": {
@@ -569,6 +1404,35 @@
           "reply"
         ],
         "title": "SavedText"
+      },
+      "Score": {
+        "properties": {
+          "passed": {
+            "type": "integer",
+            "title": "Passed"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "low": {
+            "type": "number",
+            "title": "Low"
+          },
+          "high": {
+            "type": "number",
+            "title": "High"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "passed",
+          "total",
+          "low",
+          "high"
+        ],
+        "title": "Score"
       },
       "ValidationError": {
         "properties": {

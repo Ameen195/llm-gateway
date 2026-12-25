@@ -84,10 +84,5 @@ RETRY = Conversation(
 )
 CACHED = SUPPORT_REPEATED[0]
 
-# Text from models and apps can contain anything. It has to appear as text, never run.
-UNSAFE = Conversation(
-    "How do I put your size chart on my own <b>website</b>?",
-    'Paste this into your page: <script>document.title = "This ran"</script>'
-    '<img src="x" onerror="document.title = \'This ran\'">',
-)
-UNSAFE_MODEL = "gemini/<img src=x onerror=alert(1)>"
+# A developer's typo: it is called flash-lite.
+MISSPELLED_MODEL = "gemini/gemini-3.5-flash-light"
