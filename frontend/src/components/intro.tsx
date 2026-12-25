@@ -1,4 +1,3 @@
-import { follow } from "@/lib/browser";
 import { duration } from "@/lib/format";
 import type { RequestSummary } from "@/lib/requests";
 import { SmallRoute } from "./route";
@@ -13,15 +12,16 @@ export interface Example {
 export function Intro({ examples }: { examples: Example[] }) {
   return (
     <section className="intro" aria-label="What this is">
-      <div className="page grid gap-x-14 gap-y-8 py-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-center lg:py-14">
+      <div className="page intro-columns">
         <p className="intro-sentence">
-          This gateway sits between an app and its AI models: if a model fails it tries again or switches to
-          another, and it reuses answers it already has.
+          This gateway sits between an app and its AI models: it retries, switches models when one fails, and
+          reuses answers it already has. It also tracks what every request costs, and tests prompts before they go
+          live.
         </p>
         <ul className="intro-examples">
           {examples.map(({ request, title, text }) => (
             <li key={request.id}>
-              <a className="example" href={`?request=${request.id}`} onClick={follow}>
+              <a className="example" href={`/requests?request=${request.id}`}>
                 <SmallRoute request={request} drawn />
                 <span>
                   <strong>{title}</strong>

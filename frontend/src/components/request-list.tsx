@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { addressWith, follow, go, useReady } from "@/lib/browser";
 import { ago, count, duration, exactMoney } from "@/lib/format";
-import { type Kind, kindOf, lineOf, modelName, providerOf, type RequestSummary, storyOf } from "@/lib/requests";
-import { KIND_NAMES, SmallRoute } from "./route";
+import { type Kind, kindOf, modelName, type RequestSummary, storyOf } from "@/lib/requests";
+import { KIND_NAMES, SmallRoute, Stop } from "./route";
 
 const PERIODS = [
   { days: "1", name: "Last 24 hours" },
@@ -10,7 +10,8 @@ const PERIODS = [
   { days: "30", name: "Last 30 days" },
 ];
 const KINDS: Kind[] = ["direct", "fallback", "retry", "cached", "failed", "cancelled"];
-const PAGE_SIZE = 50;
+const FIRST = 20;
+const MORE = 50;
 
 export function RequestList({
   requests,
@@ -32,17 +33,21 @@ export function RequestList({
     (request) => Date.parse(request.started_at) >= since && (!project || request.project === project),
   );
   const found = kind ? inPeriod.filter((request) => kindOf(request) === kind) : inPeriod;
+  const counts = KINDS.map((name) => ({
+    name,
+    requests: inPeriod.filter((request) => kindOf(request) === name).length,
+  })).filter(({ name, requests }) => requests > 0 || name === kind);
 
   // A new filter starts at the top again.
   const filters = `${period.days} ${kind} ${project}`;
-  const [shown, setShown] = useState({ filters, rows: PAGE_SIZE });
-  const rows = shown.filters === filters ? shown.rows : PAGE_SIZE;
+  const [shown, setShown] = useState({ filters, rows: FIRST });
+  const rows = shown.filters === filters ? shown.rows : FIRST;
 
   const change = (changes: Record<string, string | null>) =>
     go(addressWith(query, changes), { replace: true });
 
   return (
-    <section className="page pb-20 pt-10" aria-labelledby="requests-title">
+    <section className="page page-top" aria-labelledby="requests-title">
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <h1 id="requests-title" className="title">
           Requests
@@ -85,7 +90,7 @@ export function RequestList({
             All <span className="kind-count">{count(inPeriod.length)}</span>
           </a>
         </li>
-        {KINDS.map((name) => (
+        {counts.map(({ name, requests: number }) => (
           <li key={name}>
             <a
               className="kind"
@@ -94,13 +99,13 @@ export function RequestList({
               onClick={follow}
             >
               {KIND_NAMES[name]}{" "}
-              <span className="kind-count">
-                {count(inPeriod.filter((request) => kindOf(request) === name).length)}
-              </span>
+              <span className="kind-count">{count(number)}</span>
             </a>
           </li>
         ))}
       </ul>
+
+      <Legend />
 
       {found.length === 0 ? (
         <p className="empty">
@@ -149,12 +154,11 @@ export function RequestList({
           type="button"
           className="more"
           disabled={!ready}
-          onClick={() => setShown({ filters, rows: rows + PAGE_SIZE })}
+          onClick={() => setShown({ filters, rows: rows + MORE })}
         >
-          Show {Math.min(PAGE_SIZE, found.length - rows)} older requests
+          Show {Math.min(MORE, found.length - rows)} older requests
         </button>
       )}
-      <Legend />
     </section>
   );
 }
@@ -192,57 +196,48 @@ function Row({ request, asOf, query }: { request: RequestSummary; asOf: number; 
   );
 }
 
+/** Short, because it stands between the filters and the list. */
 function Legend() {
   return (
-    <div className="legend">
-      <h2>How to read a route</h2>
+    <div className="legend" role="group" aria-label="How to read a route">
       <ul>
-        <li>
-          <svg viewBox="0 0 34 14" aria-hidden="true">
-            <path className="line line-gemini" d="M2 7H32" />
-          </svg>
-          {providerOf("gemini/")}
-        </li>
-        <li>
-          <svg viewBox="0 0 34 14" aria-hidden="true">
-            <path className={`line line-${lineOf("groq/")}`} d="M2 7H32" />
-          </svg>
-          {providerOf("groq/")}
-        </li>
-        <li>
-          <svg viewBox="0 0 34 14" aria-hidden="true">
-            <path className="line line-cache" d="M2 7H32" />
-          </svg>
-          Cache
-        </li>
-        <li>
-          <svg viewBox="0 0 14 14" aria-hidden="true">
-            <circle className="stop-app" cx="7" cy="7" r="4.5" />
-          </svg>
-          The app asks
-        </li>
-        <li>
-          <svg viewBox="0 0 14 14" aria-hidden="true">
-            <g className="stop-failed">
-              <circle cx="7" cy="7" r="5.5" />
-              <path d="M4.2 4.2l5.6 5.6m0 -5.6l-5.6 5.6" />
-            </g>
-          </svg>
-          This try failed
-        </li>
-        <li>
-          <svg viewBox="0 0 14 14" aria-hidden="true">
-            <circle className="stop-skipped" cx="7" cy="7" r="5.5" />
-          </svg>
-          Skipped, because it kept failing
-        </li>
-        <li>
-          <svg viewBox="0 0 14 14" aria-hidden="true">
-            <circle className="stop-answer" cx="7" cy="7" r="5.5" />
-          </svg>
-          Answered
-        </li>
+        <li aria-hidden="true">Lines:</li>
+        <Sign name="Gemini" wide>
+          <path className="line line-gemini" d="M1 7H25" />
+        </Sign>
+        <Sign name="Groq" wide>
+          <path className="line line-groq" d="M1 7H25" />
+        </Sign>
+        <Sign name="cache" wide>
+          <path className="line line-cache" d="M1 7H25" />
+        </Sign>
+      </ul>
+      <ul>
+        <li aria-hidden="true">Stops:</li>
+        <Sign name="app asks">
+          <circle className="stop-app" cx="7" cy="7" r="4.5" />
+        </Sign>
+        <Sign name="failed">
+          <Stop status="error" x={7} y={7} size={5.5} />
+        </Sign>
+        <Sign name="skipped">
+          <Stop status="skipped" x={7} y={7} size={5.5} />
+        </Sign>
+        <Sign name="answered">
+          <Stop status="ok" x={7} y={7} size={5.5} />
+        </Sign>
       </ul>
     </div>
+  );
+}
+
+function Sign({ name, wide = false, children }: { name: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <li>
+      <svg viewBox={wide ? "0 0 26 14" : "0 0 14 14"} aria-hidden="true" focusable="false">
+        {children}
+      </svg>
+      {name}
+    </li>
   );
 }

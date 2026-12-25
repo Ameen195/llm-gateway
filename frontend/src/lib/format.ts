@@ -3,6 +3,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export function duration(ms: number): string {
+  if (ms < 1) return "under 1 ms";
   if (ms < 100) return `${ms} ms`;
   return `${(ms / 1_000).toFixed(ms < 10_000 ? 2 : 1)} s`;
 }
@@ -18,7 +19,9 @@ export function money(amount: string | null): string {
 
 /** For columns, where the decimals should line up. */
 export function exactMoney(amount: string | null): string {
-  return amount === null ? "unknown" : `$${Number(amount).toFixed(6)}`;
+  if (amount === null) return "unknown";
+  // Nothing is not the same as very little.
+  return Number(amount) === 0 ? "$0" : `$${Number(amount).toFixed(6)}`;
 }
 
 export function count(value: number): string {

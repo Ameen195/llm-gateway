@@ -1,6 +1,5 @@
-import { RequestsPage } from "@/components/requests-page";
+import { OverviewPage } from "@/components/overview-page";
 
-// Until the Overview exists, visitors start here.
 export default function Page() {
-  return <RequestsPage />;
+  return <OverviewPage />;
 }

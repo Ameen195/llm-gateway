@@ -2,39 +2,21 @@
 
 import { useEffect, useRef } from "react";
 import { follow, useOpened, useQuery } from "@/lib/browser";
-import { EXAMPLES, SAMPLE } from "@/lib/sample";
-import { Header } from "./header";
-import { type Example, Intro } from "./intro";
+import type { RequestDetail as Detail } from "@/lib/requests";
+import saved from "@/sample/requests.json";
 import { RequestDetail } from "./request-detail";
 import { RequestList } from "./request-list";
+import { Shell } from "./shell";
 
-const examples: Example[] = [
-  {
-    request: find(EXAMPLES.fallback)!,
-    title: "See a fallback",
-    text: "Gemini failed twice, so Groq answered instead.",
-  },
-  {
-    request: find(EXAMPLES.retry)!,
-    title: "See a retry",
-    text: "The first try failed and the second one worked.",
-  },
-  {
-    request: find(EXAMPLES.cached)!,
-    title: "See a cached reply",
-    text: "The answer was already there, so nobody was paid.",
-  },
-];
-
-function find(id: string | null) {
-  return SAMPLE.requests.find((request) => request.id === id);
-}
+// A backend test checks this file against the API's own models.
+const requests = saved.requests as unknown as Detail[];
+const asOf = Date.parse(saved.captured_at);
 
 export function RequestsPage() {
   const query = useQuery();
   const opened = useOpened();
   const wanted = query.get("request");
-  const request = find(wanted);
+  const request = requests.find(({ id }) => id === wanted);
 
   // Back in the list, go on from the row that was open.
   const last = useRef<string | null>(null);
@@ -46,28 +28,22 @@ export function RequestsPage() {
   }, [wanted]);
 
   return (
-    <>
-      <Header current="Requests" />
-      <main id="content" tabIndex={-1} className="outline-none">
-        {wanted === null ? (
-          <>
-            <Intro examples={examples} />
-            <RequestList requests={SAMPLE.requests} asOf={SAMPLE.asOf} query={query} />
-          </>
-        ) : request ? (
-          <RequestDetail request={request} asOf={SAMPLE.asOf} opened={opened} query={query} />
-        ) : (
-          <div className="page py-16">
-            <h1 className="title">There is no such request</h1>
-            <p className="mt-4">
-              The link may be old: requests are deleted after 90 days.{" "}
-              <a href="?" onClick={follow}>
-                Show all requests
-              </a>
-            </p>
-          </div>
-        )}
-      </main>
-    </>
+    <Shell current="Requests">
+      {wanted === null ? (
+        <RequestList requests={requests} asOf={asOf} query={query} />
+      ) : request ? (
+        <RequestDetail request={request} asOf={asOf} opened={opened} query={query} />
+      ) : (
+        <div className="page py-16">
+          <h1 className="title">There is no such request</h1>
+          <p className="mt-4">
+            The link may be old: requests are deleted after 90 days.{" "}
+            <a href="?" onClick={follow}>
+              Show all requests
+            </a>
+          </p>
+        </div>
+      )}
+    </Shell>
   );
 }

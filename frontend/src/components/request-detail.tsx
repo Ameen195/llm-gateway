@@ -3,7 +3,6 @@ import { addressWith, go } from "@/lib/browser";
 import { ago, clock, count, duration, money } from "@/lib/format";
 import {
   type Attempt,
-  kindOf,
   lineOf,
   modelName,
   problem,
@@ -59,6 +58,11 @@ export function RequestDetail({
       <div className="map-band">
         <div className="page">
           <RouteMap request={request} />
+          {request.attempts.length > 0 && (
+            <p className="map-scale">
+              A longer line took longer. It is not exactly to scale: short ones are stretched to fit their labels.
+            </p>
+          )}
         </div>
       </div>
 
@@ -74,13 +78,12 @@ export function RequestDetail({
   );
 }
 
-function Steps({ request }: { request: Detail }) {
+export function Steps({ request }: { request: Pick<Detail, "attempts" | "cache_status" | "error_code" | "latency_ms" | "model" | "project" | "requested_model" | "status"> }) {
   const { attempts } = request;
-  const kind = kindOf(request);
   const first = attempts[0];
   return (
     <ol className="steps">
-      <li className={`step step-${first ? lineOf(first.model) : kind === "cached" ? "cache" : "none"}`}>
+      <li className={`step step-${first ? lineOf(first.model) : request.status === "ok" ? "cache" : "none"}`}>
         <Mark>
           <circle className="stop-app" cx={12} cy={12} r={7} />
         </Mark>
@@ -90,7 +93,7 @@ function Steps({ request }: { request: Detail }) {
         </p>
       </li>
       {attempts.map((attempt, index) => (
-        <Try key={index} attempt={attempt} next={attempts[index + 1]} />
+        <Try key={index} attempt={attempt} nextModel={attempts[index + 1]?.model} />
       ))}
       {attempts.length === 0 && (
         <li className="step">
@@ -115,8 +118,17 @@ function Steps({ request }: { request: Detail }) {
   );
 }
 
-function Try({ attempt, next }: { attempt: Attempt; next: Attempt | undefined }) {
-  const provider = providerOf(attempt.model);
+export function Try({
+  attempt,
+  nextModel,
+  name,
+}: {
+  attempt: Attempt;
+  nextModel: string | undefined;
+  /** What to call the model, if not by its provider. */
+  name?: string;
+}) {
+  const provider = name ?? providerOf(attempt.model);
   const title =
     attempt.status === "ok"
       ? `${provider} answered`
@@ -124,19 +136,23 @@ function Try({ attempt, next }: { attempt: Attempt; next: Attempt | undefined })
         ? `The app hung up while ${provider} was answering`
         : problem(attempt.error_code, provider);
   return (
-    <li className={next ? `step step-${lineOf(next.model)}` : "step"}>
+    <li className={nextModel ? `step step-${lineOf(nextModel)}` : "step"}>
       <Mark>
         <Stop status={attempt.status} x={12} y={12} size={9} />
       </Mark>
       <p className="step-title">{title}</p>
       <p className="step-note">
-        {modelName(attempt.model)}
+        {name === undefined && modelName(attempt.model)}
         {attempt.status !== "skipped" && (
           <>
-            {attempt.waited_ms > 0 && `, asked after a pause of ${duration(attempt.waited_ms)}`}
-            {`. Took ${duration(attempt.latency_ms)}`}
-            {attempt.output_tokens > 0 && ` and cost ${money(attempt.cost_usd)}`}
-            {attempt.status === "error" && attempt.output_tokens === 0 && attempt.prompt_tokens === 0 && ", at no cost"}
+            {attempt.waited_ms > 0 && `${name === undefined ? ", a" : "A"}sked after a pause of ${duration(attempt.waited_ms)}`}
+            {`${name === undefined || attempt.waited_ms > 0 ? ". " : ""}Took ${duration(attempt.latency_ms)}`}
+            {attempt.output_tokens > 0 && name === undefined && ` and cost ${money(attempt.cost_usd)}`}
+            {attempt.status === "error" &&
+              attempt.output_tokens === 0 &&
+              attempt.prompt_tokens === 0 &&
+              name === undefined &&
+              ", at no cost"}
           </>
         )}
         .
@@ -145,7 +161,7 @@ function Try({ attempt, next }: { attempt: Attempt; next: Attempt | undefined })
   );
 }
 
-function Mark({ children }: { children: ReactNode }) {
+export function Mark({ children }: { children: ReactNode }) {
   return (
     <svg className="step-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       {children}

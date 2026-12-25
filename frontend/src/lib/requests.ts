@@ -8,13 +8,13 @@ export type RequestDetail = components["schemas"]["RequestDetail"];
 export type Kind = "failed" | "cancelled" | "cached" | "fallback" | "retry" | "direct";
 
 /** Providers that have a line of their own on the map. */
-export type Line = "gemini" | "groq" | "other";
+export type Line = "gemini" | "groq" | "mock" | "other";
 
 const PROVIDERS: Record<string, string> = { gemini: "Gemini", groq: "Groq", mock: "Mock" };
 
 export function lineOf(model: string): Line {
   const provider = model.split("/", 1)[0];
-  return provider === "gemini" || provider === "groq" ? provider : "other";
+  return provider === "gemini" || provider === "groq" || provider === "mock" ? provider : "other";
 }
 
 export function providerOf(model: string): string {

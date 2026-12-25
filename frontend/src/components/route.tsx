@@ -13,11 +13,12 @@ export function SmallRoute({ request, drawn = false }: { request: RequestSummary
   // One line runs through the middle. With two, the second one is below the first.
   const top = models.length > 1 ? 8 : 15;
   const lane = (model: string) => (models.indexOf(model) > 0 ? 22 : top);
+  const size = kind === "direct" ? 4 : 5.5;
   const x = (index: number) => 8 + (124 / Math.max(stops.length, 1)) * (index + 1);
 
   return (
     <svg
-      className={drawn ? "route route-drawn" : "route"}
+      className={`route ${drawn ? "route-drawn" : ""} ${kind === "direct" ? "route-plain" : ""}`}
       viewBox="0 0 140 30"
       aria-hidden="true"
       focusable="false"
@@ -37,10 +38,10 @@ export function SmallRoute({ request, drawn = false }: { request: RequestSummary
           />
         );
       })}
-      <circle className="stop-app" cx={8} cy={top} r={4.5} />
+      <circle className="stop-app" cx={8} cy={top} r={kind === "direct" ? 3.5 : 4.5} />
       {kind === "cached" && <circle className="stop-answer" cx={34} cy={15} r={5.5} />}
       {stops.map((stop, index) => (
-        <Stop key={index} status={stop.status} x={x(index)} y={lane(stop.model)} size={5.5} />
+        <Stop key={index} status={stop.status} x={x(index)} y={lane(stop.model)} size={size} />
       ))}
       {kind === "failed" && stops.length === 0 && (
         <>
