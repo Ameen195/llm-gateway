@@ -1,0 +1,6 @@
+# Made by the build
+/out/
+/next-env.d.ts
+*.tsbuildinfo
+/test-results/
+/playwright-report/

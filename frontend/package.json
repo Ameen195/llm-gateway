@@ -1,0 +1,33 @@
+{
+  "name": "llm-gateway-dashboard",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build && node scripts/protect.mjs",
+    "start": "node scripts/serve.mjs",
+    "types": "cd ../backend && uv run python -m app.describe_admin_api > ../frontend/openapi.json && cd ../frontend && npm run types:client",
+    "types:client": "openapi-typescript openapi.json --output src/lib/api-types.ts",
+    "check": "tsc --noEmit",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "openapi-typescript": "7.13.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3"
+  }
+}

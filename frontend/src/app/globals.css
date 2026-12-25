@@ -1,0 +1,702 @@
+@import "tailwindcss";
+
+/* A transit map by day and by night. Both are chosen by hand, not turned into each other. */
+:root {
+  color-scheme: light dark;
+
+  --paper: light-dark(#ffffff, #0b1826);
+  --land: light-dark(#e6eff2, #12263a);
+  --ink: light-dark(#0f2430, #e9f1f5);
+  --muted: light-dark(#48606e, #a3b8c6);
+  --rule: light-dark(#c3d1d8, #2b4359);
+
+  --gemini: light-dark(#0a5bd3, #66aaff);
+  --groq: light-dark(#d06a00, #ffb938);
+  --other: light-dark(#5a6c77, #93a8b6);
+  --cache: light-dark(#00744a, #4fd39a);
+  --failed: light-dark(#c4122f, #ff8590);
+  --on-line: light-dark(#ffffff, #0b1826);
+  --on-groq: #0b1826;
+  --notice: light-dark(#0f2430, #1e3d59);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: var(--font-overpass), "Overpass", system-ui, sans-serif;
+  --color-paper: var(--paper);
+  --color-land: var(--land);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+}
+
+@layer base {
+  html {
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 100%;
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font-variant-numeric: tabular-nums;
+  }
+  a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+  :focus-visible {
+    outline: 3px solid var(--gemini);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+  button,
+  select {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .page {
+    margin-inline: auto;
+    max-width: 76rem;
+    padding-inline: clamp(1.125rem, 4vw, 2.5rem);
+  }
+  .title {
+    font-size: clamp(2rem, 1.4rem + 2.6vw, 3.25rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+  .heading {
+    font-size: 1.375rem;
+    font-weight: 750;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+  }
+
+  /* --- Top of the page --- */
+
+  .skip-link {
+    position: absolute;
+    left: 1rem;
+    top: -5rem;
+    z-index: 10;
+    background: var(--ink);
+    color: var(--paper);
+    padding: 0.625rem 1rem;
+  }
+  .skip-link:focus {
+    top: 0.5rem;
+  }
+  .notice {
+    background: var(--notice);
+    color: #ffffff;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    padding: 0.5rem clamp(1.125rem, 4vw, 2.5rem);
+    text-align: center;
+    text-wrap: balance;
+  }
+  .wordmark {
+    align-items: center;
+    display: flex;
+    font-size: 1.125rem;
+    font-weight: 800;
+    gap: 0.5rem;
+    letter-spacing: -0.01em;
+    min-height: 2.75rem;
+    text-decoration: none;
+  }
+  .wordmark svg {
+    height: 1.25rem;
+    width: 2.125rem;
+  }
+  .wordmark .line {
+    stroke-width: 4;
+  }
+  .wordmark .stop-app {
+    stroke-width: 2.4;
+  }
+  .tab {
+    align-items: center;
+    display: flex;
+    min-height: 2.75rem;
+    position: relative; /* Keeps its hidden text inside the scrolling menu. */
+    padding-inline: 0.625rem;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .tab-current {
+    box-shadow: inset 0 -4px var(--ink);
+    font-weight: 700;
+  }
+  .tab-later {
+    color: var(--muted);
+  }
+  .theme-switch {
+    align-items: center;
+    display: flex;
+    gap: 0.5rem;
+    margin-left: auto;
+    min-height: 2.75rem;
+  }
+  .theme-switch svg {
+    height: 1.25rem;
+    width: 1.25rem;
+  }
+  .theme-switch circle {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+  .theme-switch path {
+    fill: currentColor;
+  }
+
+  /* --- First visit --- */
+
+  .intro {
+    background: var(--land);
+  }
+  .intro-sentence {
+    font-size: clamp(1.625rem, 1.25rem + 1.6vw, 2.375rem);
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    line-height: 1.16;
+    text-wrap: pretty;
+  }
+  .intro-examples li + li {
+    border-top: 1px solid var(--rule);
+  }
+  .example {
+    align-items: center;
+    display: grid;
+    gap: 0.25rem 1.75rem;
+    grid-template-columns: minmax(8rem, 15rem) minmax(0, 1fr);
+    padding-block: 1.125rem;
+    text-decoration: none;
+  }
+  .example strong {
+    display: block;
+    font-size: 1.1875rem;
+    font-weight: 750;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+  .example:hover strong {
+    text-decoration-thickness: 3px;
+  }
+  .example-text {
+    color: var(--muted);
+    display: block;
+  }
+
+  /* --- The lines and stops --- */
+
+  .route {
+    display: block;
+    height: auto;
+    overflow: visible;
+    width: 100%;
+  }
+  .line {
+    fill: none;
+    stroke: var(--other);
+    stroke-linejoin: round;
+    stroke-width: 5;
+  }
+  .line-gemini {
+    stroke: var(--gemini);
+  }
+  .line-groq {
+    stroke: var(--groq);
+  }
+  .line-cache {
+    stroke: var(--cache);
+  }
+  .line-none {
+    stroke: var(--muted);
+  }
+  .stop-app {
+    fill: var(--paper);
+    stroke: var(--ink);
+    stroke-width: 3;
+  }
+  .stop-answer {
+    fill: var(--ink);
+    stroke: var(--paper);
+    stroke-width: 1.5;
+  }
+  .stop-failed {
+    fill: var(--paper);
+    stroke: var(--failed);
+    stroke-linecap: round;
+    stroke-width: 2.4;
+  }
+  .stop-skipped {
+    fill: var(--paper);
+    stroke: var(--muted);
+    stroke-dasharray: 3 2.4;
+    stroke-width: 2.2;
+  }
+  .stop-cancelled {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 4;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .route-drawn .line {
+      animation: draw 700ms cubic-bezier(0.3, 0, 0.2, 1) both;
+      stroke-dasharray: 1;
+    }
+    .route-drawn .line:nth-of-type(2) {
+      animation-delay: 250ms;
+    }
+    .route-drawn .line:nth-of-type(3) {
+      animation-delay: 500ms;
+    }
+  }
+
+  /* --- The list --- */
+
+  .field {
+    display: block;
+    position: relative;
+  }
+  .field::after {
+    border: solid var(--ink);
+    border-width: 0 2.5px 2.5px 0;
+    content: "";
+    height: 0.5rem;
+    pointer-events: none;
+    position: absolute;
+    right: 1rem;
+    top: calc(50% - 0.4rem);
+    transform: rotate(45deg);
+    width: 0.5rem;
+  }
+  .field select {
+    appearance: none;
+    background: var(--paper);
+    border: 2px solid var(--ink);
+    border-radius: 4px;
+    color: var(--ink);
+    font-weight: 600;
+    min-height: 2.75rem;
+    padding: 0.25rem 2.5rem 0.25rem 0.875rem;
+  }
+  .kinds {
+    border-bottom: 2px solid var(--ink);
+    display: flex;
+    margin-top: 1.75rem;
+    overflow-x: auto;
+  }
+  .kind {
+    align-items: baseline;
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.7rem 0.95rem;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .kind:hover {
+    background: var(--land);
+  }
+  .kind:focus-visible {
+    outline-offset: -3px;
+  }
+  .kind[aria-current] {
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 700;
+  }
+  .kind-count {
+    color: var(--muted);
+  }
+  .kind[aria-current] .kind-count {
+    color: inherit;
+  }
+  .empty {
+    padding-block: 3rem;
+  }
+
+  .requests {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  .requests th {
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 500;
+    padding: 0.75rem 1rem 0.5rem 0;
+    text-align: left;
+  }
+  .requests td {
+    border-top: 1px solid var(--rule);
+    padding: 0.8rem 1rem 0.8rem 0;
+    vertical-align: middle;
+  }
+  .requests .number {
+    text-align: right;
+  }
+  .requests td:last-child,
+  .requests th:last-child {
+    padding-right: 0.25rem;
+  }
+  .request {
+    position: relative;
+  }
+  .request:hover {
+    background: var(--land);
+  }
+  .cell-route {
+    padding-left: 0.25rem;
+    width: 10rem;
+  }
+  .cell-story a {
+    font-weight: 650;
+    text-decoration-color: transparent;
+  }
+  .cell-story a::after {
+    /* The whole row opens the request. */
+    content: "";
+    inset: 0;
+    position: absolute;
+  }
+  .request:hover .cell-story a {
+    text-decoration-color: currentColor;
+  }
+  .cell-story a:focus-visible {
+    outline: none;
+  }
+  .cell-story a:focus-visible::after {
+    outline: 3px solid var(--gemini);
+    outline-offset: -3px;
+  }
+  .cell-project {
+    color: var(--muted);
+    display: block;
+    font-size: 0.875rem;
+  }
+  .cell-model {
+    overflow-wrap: anywhere;
+  }
+  .cell-when {
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .more {
+    border: 2px solid var(--ink);
+    border-radius: 4px;
+    font-weight: 700;
+    margin-top: 1.5rem;
+    min-height: 2.75rem;
+    padding-inline: 1.25rem;
+  }
+  .more:hover {
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  .legend {
+    border-top: 2px solid var(--ink);
+    margin-top: 3rem;
+    padding-top: 1.25rem;
+  }
+  .legend h2 {
+    font-weight: 750;
+  }
+  .legend ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.75rem;
+    margin-top: 0.5rem;
+  }
+  .legend li {
+    align-items: center;
+    display: flex;
+    gap: 0.5rem;
+  }
+  .legend svg {
+    height: 0.95rem;
+    width: auto;
+  }
+
+  @media (max-width: 47.99rem) {
+    /* Each row becomes an entry: the route on top, then the sentence, then the numbers. */
+    .requests thead {
+      clip-path: inset(50%);
+      height: 1px;
+      overflow: hidden;
+      position: absolute;
+      width: 1px;
+    }
+    .requests,
+    .requests tbody {
+      display: block;
+    }
+    .request {
+      border-bottom: 1px solid var(--rule);
+      display: grid;
+      gap: 0 1rem;
+      grid-template-columns: 1fr auto auto;
+      padding-block: 1rem;
+    }
+    .requests td {
+      border: 0;
+      padding: 0;
+    }
+    .cell-route {
+      grid-column: 1;
+      grid-row: 1;
+      max-width: 9rem;
+      width: auto;
+    }
+    .cell-when {
+      grid-column: 2 / -1;
+      grid-row: 1;
+      text-align: right;
+    }
+    .requests .cell-story {
+      grid-column: 1 / -1;
+      padding-top: 0.45rem;
+    }
+    .cell-story a {
+      font-size: 1.0625rem;
+    }
+    .cell-model {
+      display: none;
+    }
+    .cell-project {
+      display: none;
+    }
+    .requests .cell-took,
+    .requests .cell-cost {
+      color: var(--muted);
+      grid-row: 3;
+      padding: 0;
+      text-align: left;
+    }
+    .requests .cell-took {
+      grid-column: 1;
+    }
+    .requests .cell-cost {
+      grid-column: 2 / -1;
+      padding-right: 0;
+      text-align: right;
+    }
+    .example {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .example .route {
+      max-width: 12rem;
+    }
+  }
+
+  /* --- One request --- */
+
+  .back {
+    align-items: center;
+    display: inline-flex;
+    font-weight: 600;
+    min-height: 2.75rem;
+  }
+  .map-band {
+    background: var(--land);
+    margin-top: 2rem;
+    padding-block: 2.25rem;
+  }
+  .route-map {
+    display: block;
+    height: auto;
+    width: 100%;
+  }
+  .route-map .line {
+    stroke-width: 10;
+  }
+  .route-map .line-wait {
+    stroke-dasharray: 2 9;
+    stroke-linecap: butt;
+    stroke-width: 6;
+  }
+  .route-map .line-ghost {
+    stroke: var(--muted);
+    stroke-dasharray: 9 9;
+    stroke-width: 3;
+  }
+  .stop-ghost {
+    fill: var(--land);
+    stroke: var(--muted);
+    stroke-dasharray: 5 4;
+    stroke-width: 3;
+  }
+  .route-map .stop-app {
+    stroke-width: 5;
+  }
+  .route-map .stop-answer {
+    stroke-width: 3;
+  }
+  .route-map .stop-failed {
+    stroke-width: 4;
+  }
+  .route-map .stop-skipped {
+    stroke-dasharray: 5 4;
+    stroke-width: 4;
+  }
+  .route-map .stop-cancelled {
+    stroke-width: 7;
+  }
+  .map-label {
+    fill: var(--ink);
+    font-size: 19px;
+    font-weight: 750;
+  }
+  .map-quiet {
+    font-weight: 600;
+  }
+  .map-note {
+    fill: var(--muted);
+    font-size: 16px;
+  }
+  .map-measure {
+    fill: none;
+    stroke: var(--rule);
+    stroke-width: 2;
+  }
+  .map-total {
+    fill: var(--ink);
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .sign {
+    fill: var(--other);
+  }
+  .sign-gemini {
+    fill: var(--gemini);
+  }
+  .sign-groq {
+    fill: var(--groq);
+  }
+  .sign-text {
+    fill: var(--on-line);
+    font-size: 16px;
+    font-weight: 750;
+  }
+  .sign-groq + .sign-text {
+    fill: var(--on-groq);
+  }
+
+  .steps {
+    margin-top: 1.25rem;
+  }
+  .step {
+    --line: transparent;
+    min-height: 2rem;
+    padding: 0 0 1.75rem 2.75rem;
+    position: relative;
+  }
+  .step::before {
+    background: var(--line);
+    content: "";
+    height: 100%;
+    left: 0.625rem;
+    position: absolute;
+    top: 0.75rem;
+    width: 0.375rem;
+  }
+  .step:last-child {
+    padding-bottom: 0;
+  }
+  .step-gemini {
+    --line: var(--gemini);
+  }
+  .step-groq {
+    --line: var(--groq);
+  }
+  .step-other {
+    --line: var(--other);
+  }
+  .step-cache {
+    --line: var(--cache);
+  }
+  .step-none {
+    --line: var(--muted);
+  }
+  .step-mark {
+    height: 1.625rem;
+    left: 0;
+    position: absolute;
+    top: -0.05rem;
+    width: 1.625rem;
+  }
+  .step-title {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .step-note {
+    color: var(--muted);
+    max-width: 60ch;
+  }
+
+  .text {
+    font-family: inherit;
+    margin-top: 0.75rem;
+    max-width: 68ch;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .text-answer {
+    font-size: 1.1875rem;
+    line-height: 1.45;
+  }
+
+  .facts {
+    margin-top: 0.75rem;
+  }
+  .facts div {
+    border-top: 1px solid var(--rule);
+    display: flex;
+    gap: 1.5rem;
+    justify-content: space-between;
+    padding-block: 0.5rem;
+  }
+  .facts dt {
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .facts dd {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+
+  @media (max-width: 47.99rem) {
+    /* The steps below already are this map, running downwards. */
+    .map-band {
+      display: none;
+    }
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
