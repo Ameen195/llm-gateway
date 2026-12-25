@@ -146,7 +146,7 @@ costs a normal model call, but a wrong match gives someone a wrong answer.
 The model, system prompt, earlier messages and options must be identical as well. Questions that depend on
 the time, such as those with "today" or "latest", are never matched. The question itself is not stored.
 
-The similarity threshold is provisional until it has been measured on labelled question pairs.
+The gateway still uses a provisional similarity threshold of 0.95, and the results below are not applied yet.
 
 #### How it is measured
 
@@ -161,6 +161,27 @@ anything was measured: see `backend/evals/semantic/DECISION.md`.
   with the question restored, and it is one of the 20.
 - **Limit:** after the corrections my labels are the same as Claude's on every pair. The 180 are
   independent agreement, but the other 20 were decided knowing that Claude disagreed.
+
+#### Results
+
+Measured on 2026-12-25 with `gemini-embedding-2`. Half of the pairs chose the threshold, 0.988, which is the
+lowest with no wrong hits there. These are the results on the other half, 102 pairs. A wrong hit is a
+`different` pair that matches, and a correct hit is a `same` pair that matches.
+
+| | Wrong hits | 95% interval | Correct hits | 95% interval |
+|---|---|---|---|---|
+| Rules alone | 0 of 61 (0.0%) | 0.0% to 5.9% | 0 of 41 (0.0%) | 0.0% to 8.6% |
+| Embeddings alone | 0 of 61 (0.0%) | 0.0% to 5.9% | 3 of 41 (7.3%) | 1.5% to 19.9% |
+| Both | 0 of 61 (0.0%) | 0.0% to 5.9% | 0 of 41 (0.0%) | 0.0% to 8.6% |
+
+- **The rules found none of the reworded questions,** in either half. They accept only very small
+  differences, and these pairs differ by more.
+- **Embeddings prevented no wrong hits,** because the rules made none.
+- **No pair was left out,** in either half: none was labelled `?`.
+- **Background, from the threshold half:** all three ways had 0 of 59 wrong hits and 0 of 39 correct hits.
+
+To repeat this without a network, run `uv run python -m evals.semantic.measure` in `backend`. It uses the
+embeddings saved in `backend/evals/semantic/embeddings.jsonl`.
 
 ## Logging and cost
 
