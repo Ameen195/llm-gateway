@@ -1,0 +1,5 @@
+project,cache,requests,cost_usd,saved_usd
+cache,hit,591,0.000000000000,3.014100000000
+cache,joined,9,0.000000000000,0.045900000000
+cache,miss,1400,7.140000000000,0
+nocache,,2000,10.200000000000,0

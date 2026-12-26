@@ -131,7 +131,7 @@ async def log_in(request: Request, response: Response, login: Login) -> Session:
     if not password.is_set:
         raise ApiError(
             503,
-            "No admin password is set, or it was not entered correctly. See the README.",
+            "No admin password is set, or it was not entered correctly. See docs/dashboard.md.",
             "server_error",
             code="no_admin_password",
         )

@@ -175,17 +175,22 @@ plus HTTP and the network inside Docker. `/livez` does nothing, which shows how 
                 "chat with a budget p95": "Chat with a budget, p95",
             },
         ),
+        """\
+Five clients ask at the same moment and then pause, so most requests wait for another one. One client
+alone gets its answers sooner, as the first line for each run below shows.""",
         "## Requests a second",
         "The most in one step without an error and with p95 at most 250 ms, for one gateway process.",
         by_run(limits, {"plain": "Chat", "budget": "Chat with a budget"}, "{:.0f}"),
+        """\
+**The runs differ a lot,** and one was much slower from the start. The desktop's other programs share
+the processor, so read these as "a few hundred", not as exact numbers.""",
         "Every step, chat:",
         every_step("plain"),
         "Every step, chat with a budget:",
         every_step("budget"),
         f"""\
-**Was the tool the limit?** No, if it still had time left: Locust needed at most
-{max(busiest for busiest, _ in tools)}% of one processor in these steps, and got
-{median(rate for _, rate in tools):.0f} answers a second from `/livez`.""",
+**Was the tool the limit?** No. Locust needed at most {max(busiest for busiest, _ in tools)}% of one processor in
+these steps, and got {median(rate for _, rate in tools):,.0f} answers a second from `/livez`.""",
         "## Cache",
         f"""\
 The same {cached[0]["questions"]:,} questions with and without the cache, at the mock's made-up price.
@@ -204,7 +209,7 @@ whether the cache finds the repeats, and whether the bill goes down by as much."
         ),
         "## Fallback",
         f"""\
-The first model always fails, as if its provider were down.
+The first model refuses every request with "too busy, try again in 1 second" (a 429).
 {sum(run["fallback requests"] for run in failed):,} requests in all with a fallback, and
 {sum(run["nofallback requests"] for run in failed):,} without one.""",
         by_run(
@@ -218,8 +223,10 @@ The first model always fails, as if its provider were down.
             },
         ),
         """\
-The slowest are the first ones: the gateway waits and tries the failing model once more. After 5
-failures it leaves that model alone and goes straight to the fallback.""",
+**Every fallback took about a second.** The gateway waits the second that the busy model asks for,
+tries it once more, and only then switches. It never leaves a busy model alone, because busy is not
+broken. A model with server errors is left alone after 5 failures, but this test did not measure that.
+Because each answer took a second, there were about 10 requests a second instead of the planned 20.""",
     ]
     return "\n\n".join(parts) + "\n"
 
