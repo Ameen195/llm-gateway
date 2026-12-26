@@ -66,3 +66,26 @@ export function clashesIn(drawing: Locator): Promise<string[]> {
     ]);
   });
 }
+
+/** Lines of different colours whose middles cross. Where one starts on another one does not count. */
+export function crossingsIn(drawing: Locator): Promise<string[]> {
+  return drawing.evaluate((map) => {
+    type Piece = { line: string; from: number[]; to: number[] };
+    const pieces = [...map.querySelectorAll<SVGPathElement>("path.strand")].flatMap((path): Piece[] => {
+      const points = path.getAttribute("d")!.slice(1).split("L").map((point) => point.split(" ").map(Number));
+      return points.slice(1).map((to, at) => ({ line: path.dataset.line!, from: points[at]!, to }));
+    });
+    const side = (a: number[], b: number[], c: number[]) =>
+      Math.sign((b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!));
+    const found = new Set<string>();
+    for (const [at, a] of pieces.entries()) {
+      for (const b of pieces.slice(at + 1)) {
+        if (a.line === b.line) continue;
+        const cross =
+          side(a.from, a.to, b.from) * side(a.from, a.to, b.to) < 0 && side(b.from, b.to, a.from) * side(b.from, b.to, a.to) < 0;
+        if (cross) found.add([a.line, b.line].sort().join(" x "));
+      }
+    }
+    return [...found];
+  });
+}

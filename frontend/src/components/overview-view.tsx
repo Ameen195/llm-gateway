@@ -1,31 +1,33 @@
+import type { ReactNode } from "react";
 import { addressWith, go, useQuery, useReady } from "@/lib/browser";
 import { count, exactMoney } from "@/lib/format";
 import { networkOf, type Overview } from "@/lib/overview";
 import { useBase } from "@/lib/site";
 import { Activity } from "./activity";
+import { KeyFigures } from "./key-figures";
 import { NetworkMap } from "./network-map";
 import { Speed } from "./speed";
+import { Track } from "./track";
 
 const PERIODS = [1, 7, 30] as const;
 const NAMES = { 1: "Last 24 hours", 7: "Last 7 days", 30: "Last 30 days" };
+const BEFORE = { 1: "the 24 hours before", 7: "the 7 days before", 30: "the 30 days before" };
 
 /** The period in the address, or the last day. */
 export function daysOf(query: URLSearchParams): Overview["days"] {
   return PERIODS.find((days) => String(days) === query.get("days")) ?? 1;
 }
 
-/** Everything below the introduction, for the sample and for live data. */
-export function OverviewView({ overview }: { overview: Overview }) {
+/** The title and the period. The same while the numbers are still on their way, so nothing jumps. */
+export function OverviewTop({ note, children }: { note: string; children: ReactNode }) {
   const query = useQuery();
   const ready = useReady();
-  const failed = overview.routes.reduce((sum, { kind, requests }) => sum + (kind === "failed" ? requests : 0), 0);
-  const apps = overview.projects.length;
-
   return (
-    <>
-      <div className="page page-top">
-        <div className="title-row">
-          <h1 className="title">Overview</h1>
+    <div className="page overview-top">
+      <div className="title-row">
+        <h1 className="title">Overview</h1>
+        <p className="period">
+          <span>{note}</span>
           <label className="field">
             <span className="sr-only">Period</span>
             <select
@@ -40,68 +42,99 @@ export function OverviewView({ overview }: { overview: Overview }) {
               ))}
             </select>
           </label>
+        </p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Everything below the introduction, for the sample and for live data. */
+export function OverviewView({ overview }: { overview: Overview }) {
+  if (overview.requests === 0) return <NoRequests days={overview.days} />;
+  return (
+    <>
+      <OverviewTop note={overview.before ? `Compared with ${BEFORE[overview.days]}` : `No requests in ${BEFORE[overview.days]}`}>
+        <Summary overview={overview} />
+        <KeyFigures overview={overview} />
+      </OverviewTop>
+
+      <section className="map-band map-band-always network-band" aria-labelledby="network-title">
+        <div className="page">
+          <h2 id="network-title" className="heading">
+            Where they went
+          </h2>
+          <NetworkMap overview={overview} />
+          <SwitchedInside overview={overview} />
+          <p className="map-scale">A thicker line carried more requests. The underlined numbers open those requests.</p>
         </div>
-        {overview.requests === 0 ? (
-          <p className="statement">
-            No app sent a request in this time. As soon as one does, its route appears here.
-          </p>
-        ) : (
-          <>
-            <p className="statement">
-              {apps} {apps === 1 ? "app" : "apps"} sent{" "}
-              <strong>
-                {count(overview.requests)} {overview.requests === 1 ? "request" : "requests"}
-              </strong> for{" "}
-              <strong>{exactMoney(overview.cost_usd)}</strong>. The cache saved{" "}
-              <strong>{exactMoney(overview.saved_usd)}</strong>, and{" "}
-              <strong>
-                {count(failed)}&nbsp;failed&nbsp;({((failed / Math.max(overview.requests, 1)) * 100).toFixed(1)}%)
-              </strong>
-              .
-            </p>
-            {overview.unknown_costs > 0 && (
-              <p className="mt-2 text-muted">{count(overview.unknown_costs)} more have an unknown price and are not in the cost.</p>
-            )}
-          </>
-        )}
+      </section>
+
+      <div className="page two-columns">
+        <section aria-labelledby="speed-title">
+          <h2 id="speed-title" className="heading">
+            How long they took
+          </h2>
+          <Speed overview={overview} />
+        </section>
+        <section aria-labelledby="activity-title">
+          <h2 id="activity-title" className="heading">
+            When they came
+          </h2>
+          <Activity key={overview.days} overview={overview} />
+        </section>
       </div>
 
-      {overview.requests > 0 && (
-        <>
-          <section className="map-band map-band-always" aria-labelledby="network-title">
-            <div className="page">
-              <h2 id="network-title" className="heading">
-                Where they went
-              </h2>
-              <NetworkMap overview={overview} />
-              <SwitchedInside overview={overview} />
-              <p className="map-scale">A thicker line carried more requests. The underlined numbers open those requests.</p>
-            </div>
-          </section>
+      <section className="page pb-20 pt-14" aria-labelledby="apps-title">
+        <h2 id="apps-title" className="heading">
+          Which app they came from
+        </h2>
+        <Apps overview={overview} />
+      </section>
+    </>
+  );
+}
 
-          <div className="page two-columns">
-            <section aria-labelledby="speed-title">
-              <h2 id="speed-title" className="heading">
-                How long they took
-              </h2>
-              <Speed overview={overview} />
-            </section>
-            <section aria-labelledby="activity-title">
-              <h2 id="activity-title" className="heading">
-                When they came
-              </h2>
-              <Activity key={overview.days} overview={overview} />
-            </section>
-          </div>
+/** What the numbers below do not say: how often the gateway had to help. */
+function Summary({ overview }: { overview: Overview }) {
+  const { requests, projects, routes, unknown_costs } = overview;
+  const helped = (kind: string) => routes.reduce((sum, route) => sum + (route.kind === kind ? route.requests : 0), 0);
+  const [another, again] = [helped("fallback"), helped("retry")];
+  const parts = [
+    another > 0 && `${count(another)} by switching to another model`,
+    again > 0 && `${count(again)} by trying again`,
+  ].filter(Boolean);
+  return (
+    <p className="statement">
+      {projects.length} {projects.length === 1 ? "app" : "apps"} sent{" "}
+      <strong>
+        {count(requests)} {requests === 1 ? "request" : "requests"}
+      </strong>
+      .{" "}
+      {parts.length > 0
+        ? `The gateway rescued ${count(another + again)} of them: ${parts.join(", and ")}.`
+        : "None of them needed a second try or another model."}
+      {unknown_costs > 0 && ` ${count(unknown_costs)} have an unknown price and are not in the cost.`}
+    </p>
+  );
+}
 
-          <section className="page pb-20 pt-14" aria-labelledby="apps-title">
-            <h2 id="apps-title" className="heading">
-              Which app they came from
-            </h2>
-            <Apps overview={overview} />
-          </section>
-        </>
-      )}
+function NoRequests({ days }: { days: Overview["days"] }) {
+  const base = useBase();
+  return (
+    <>
+      <OverviewTop note="">
+        <p className="statement">No app sent a request in this time. As soon as one does, its route appears here.</p>
+      </OverviewTop>
+      <section className="map-band map-band-always network-band" aria-label="What to do next">
+        <div className="page">
+          <Track end="waiting" />
+          <p className="state-actions">
+            {days !== 30 && <a href={`${base || "/"}?days=30`}>Look at the last 30 days</a>}
+            <a href={`${base}/settings`}>Make a key for an app</a>
+          </p>
+        </div>
+      </section>
     </>
   );
 }

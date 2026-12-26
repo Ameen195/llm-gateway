@@ -12,6 +12,7 @@ import { AdminShell, WhenLoaded } from "./admin-shell";
 import { ComparisonView, nameOf, resultOf, Runs } from "./comparison";
 import { HowToRun } from "./evaluations-page";
 import { daysOf, OverviewView } from "./overview-view";
+import { OverviewWaiting } from "./overview-waiting";
 import { RequestDetail } from "./request-detail";
 import { filtersOf, FIRST, MORE, RequestList } from "./request-list";
 import { ListOrDetail, NoSuchRequest } from "./requests-page";
@@ -24,7 +25,7 @@ type ProjectSettings = components["schemas"]["ProjectSettings"];
 
 export function LiveOverview() {
   return (
-    <AdminShell current="Overview">
+    <AdminShell current="Overview" waiting={<OverviewWaiting />}>
       <OverviewNow />
     </AdminShell>
   );
@@ -32,7 +33,11 @@ export function LiveOverview() {
 
 function OverviewNow() {
   const live = useLive<Overview>(`/overview?days=${daysOf(useQuery())}`);
-  return <WhenLoaded live={live}>{(overview) => <OverviewView overview={overview} />}</WhenLoaded>;
+  return (
+    <WhenLoaded live={live} waiting={<OverviewWaiting />}>
+      {(overview) => <OverviewView overview={overview} />}
+    </WhenLoaded>
+  );
 }
 
 // --- Requests ------------------------------------------------------------------------------------

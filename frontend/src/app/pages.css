@@ -1,29 +1,29 @@
 /* What only some pages need. The colours, type, lines and stops are in globals.css. */
 
 .page-top {
-  padding-top: 2.75rem;
+  padding-top: 1.75rem;
 }
 .title-row {
-  align-items: end;
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 1rem 2rem;
   justify-content: space-between;
 }
 .statement {
-  font-size: clamp(1.1875rem, 1.05rem + 0.6vw, 1.5rem);
-  line-height: 1.42;
-  margin-top: 1.125rem;
-  max-width: 62ch;
+  font-size: 1.125rem;
+  line-height: 1.45;
+  margin-top: 0.5rem;
+  max-width: 100ch;
   text-wrap: pretty;
 }
 .statement strong {
-  font-weight: 750;
+  font-weight: 700;
 }
 .two-columns {
   display: grid;
-  gap: 3rem 4.5rem;
-  padding-top: 3.25rem;
+  gap: 2.5rem 4.5rem;
+  padding-top: 2.25rem;
 }
 @media (min-width: 60rem) {
   .two-columns {
@@ -42,22 +42,293 @@
   text-decoration: none;
 }
 .button:hover {
-  text-decoration: underline;
+  background: color-mix(in oklab, var(--ink) 84%, var(--paper));
+}
+.button:active {
+  background: color-mix(in oklab, var(--ink) 70%, var(--paper));
+}
+.button:disabled {
+  background: var(--rule);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* --- Before there is something to show --- */
+
+.state {
+  padding-block: 3rem 5rem;
+}
+.state .title {
+  margin-top: 1.25rem;
+}
+.state-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-top: 1.25rem;
+}
+.track {
+  display: block;
+  height: 2.5rem;
+  width: 22.5rem;
+  max-width: 100%;
+}
+.track .line {
+  stroke-width: 6;
+}
+.track .track-ahead {
+  --hue: var(--control);
+  stroke-dasharray: 2 10;
+}
+.track .stop-app {
+  stroke-width: 4;
+}
+.track-stop {
+  fill: none;
+  stroke: var(--control);
+  stroke-dasharray: 4 4;
+  stroke-width: 3;
+}
+
+/* --- Overview: the key numbers --- */
+
+.overview-top {
+  padding-block: 1.125rem 1.125rem;
+}
+.period {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.875rem;
+  gap: 0.5rem 1rem;
+}
+.period .field {
+  color: var(--ink);
+  font-size: 1rem;
+}
+@media (max-width: 47.99rem) {
+  /* The menu stays next to the title, and what it is compared with goes below both. */
+  .title-row:has(.period) {
+    gap: 0.25rem 1rem;
+  }
+  .period {
+    display: contents;
+  }
+  .period span:not(.sr-only) {
+    color: var(--muted);
+    flex-basis: 100%;
+    font-size: 0.875rem;
+    order: 1;
+  }
+}
+.figures {
+  display: grid;
+  gap: 1.25rem clamp(1.5rem, 3vw, 3.5rem);
+  margin-top: 1rem;
+}
+@media (min-width: 60rem) {
+  .figures {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6.5fr) minmax(0, 3fr);
+  }
+}
+.figure-line {
+  display: block;
+  height: 0.25rem;
+  overflow: visible;
+  width: 100%;
+}
+.part-answered,
+.part-spent {
+  fill: var(--ink);
+}
+.part-failed {
+  fill: var(--failed);
+}
+.part-saved {
+  fill: var(--cache);
+}
+.part-waiting {
+  fill: var(--rule);
+}
+.figure-stop {
+  fill: var(--ink);
+  stroke: var(--paper);
+  stroke-width: 2;
+}
+.figures dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  justify-content: space-between; /* The second number stands under its own part of the line. */
+  margin-top: 0.5rem;
+}
+.figures dl > div {
+  display: grid;
+  min-width: 7rem;
+}
+.figures dl > div + div {
+  text-align: right;
+}
+.figures dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.3;
+  min-height: 1.125rem;
+}
+.figures dd {
+  font-size: 1.625rem;
+  font-variant-numeric: proportional-nums;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  min-height: 1.95rem;
+}
+.figures .figure-before {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 450;
+  letter-spacing: 0;
+  line-height: 1.3;
+  min-height: 1.125rem;
+}
+.figures-waiting dt,
+.figures-waiting dd {
+  background: var(--land);
+  background-clip: content-box;
+  border-radius: 4px;
+  padding-block: 0.1875rem;
+  width: 7rem;
 }
 
 /* --- Overview: the network --- */
 
+.map-band.network-band {
+  margin-top: 0;
+  padding-block: 1rem 1.25rem;
+}
+.network-band .map-scale {
+  margin-top: 0.5rem;
+}
+.network-parts {
+  align-items: start;
+  display: grid;
+  gap: 1rem clamp(1.5rem, 3vw, 4rem);
+}
+@media (min-width: 72rem) {
+  .network-parts {
+    grid-template-columns: minmax(0, 1fr) minmax(21rem, 24rem);
+  }
+}
 .network {
   display: block;
   height: auto;
-  margin-top: 1.25rem;
+  margin-top: 0.25rem;
   width: 100%;
 }
 .network-tall {
   display: none;
 }
+/* A paler colour, and not see-through, or it would show where two parts of a line overlap. */
+.faded .strand {
+  stroke: color-mix(in oklab, var(--hue) 20%, var(--land));
+}
+.bridge {
+  fill: none;
+  stroke: var(--land);
+  stroke-linejoin: round;
+}
+.way {
+  cursor: pointer;
+  fill: none;
+  pointer-events: stroke;
+  stroke: transparent;
+}
+.way:focus {
+  outline: none;
+}
+.way:focus-visible {
+  outline: 3px solid var(--gemini);
+  outline-offset: 2px;
+}
+.ghost {
+  fill: none;
+  stroke: var(--rule);
+  stroke-linejoin: round;
+}
+.lines table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.lines thead th {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  padding-bottom: 0.375rem;
+}
+.lines th,
+.lines td {
+  padding: 0.5rem 0.625rem;
+  text-align: right;
+  white-space: nowrap;
+}
+.lines th:first-child {
+  text-align: left;
+}
+.lines tbody th {
+  font-weight: 650;
+}
+.lines tbody th svg {
+  display: inline-block;
+  height: 0.5rem;
+  margin-right: 0.625rem;
+  vertical-align: 0.0625rem;
+  width: 1.5rem;
+}
+.lines tbody th .line {
+  stroke-width: 6;
+}
+@media (max-width: 27rem) {
+  .lines th,
+  .lines td {
+    padding-inline: 0.25rem;
+    white-space: normal;
+  }
+  .lines tbody th {
+    white-space: nowrap;
+  }
+  .lines tbody th svg {
+    margin-right: 0.375rem;
+    width: 1rem;
+  }
+}
+.lines tbody tr {
+  border-top: 1px solid var(--rule);
+}
+.lines tbody .line-chosen {
+  background: var(--paper);
+}
+.line-story {
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.875rem;
+  min-height: 4.75rem;
+  padding: 0.625rem 0.625rem 0;
+}
+.lines-waiting {
+  background: color-mix(in oklab, var(--rule) 45%, var(--land));
+  border-radius: 4px;
+  height: 17.5rem;
+}
 .network-tall .map-note {
   font-size: 15px;
+}
+.network .map-name {
+  fill: var(--ink);
+  font-size: 17px;
+  font-weight: 700;
 }
 @media (max-width: 47.99rem) {
   .network-wide {
@@ -68,10 +339,6 @@
     margin-inline: auto;
     max-width: 26rem;
   }
-}
-.strand {
-  fill: none;
-  stroke-linejoin: round;
 }
 .network a {
   fill: var(--muted); /* Also the colour of the line under it. */
@@ -90,8 +357,8 @@
 }
 .map-number {
   fill: var(--ink);
-  font-size: 27px;
-  font-weight: 800;
+  font-size: 25px;
+  font-weight: 750;
   letter-spacing: -0.01em;
 }
 .pill {
@@ -663,13 +930,18 @@
 .notice a {
   white-space: nowrap;
 }
-.live-bar {
+.notice.live-bar {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 0 1.5rem;
-  justify-content: center;
-  padding-block: 0;
+  --edge: clamp(1.125rem, 4vw, 2.5rem);
+  padding: 0 max(var(--edge), (100% - 105rem) / 2 + var(--edge)); /* In line with .page. */
+  text-align: left;
+}
+/* The buttons keep their place while the words change. */
+.live-bar p {
+  margin-right: auto;
 }
 .live-bar button,
 .live-bar a {
@@ -825,8 +1097,9 @@ dialog::backdrop {
   .pickers {
     grid-template-columns: minmax(0, 1fr);
   }
-  .live-bar {
-    justify-content: start;
+  .live-bar p {
+    flex-basis: 100%;
+    padding-top: 0.375rem;
   }
   .key .key-edit {
     grid-column: 1 / -1;

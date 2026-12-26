@@ -3,6 +3,7 @@ import { type Line, lineOf, providerOf } from "./requests";
 
 export type Overview = components["schemas"]["Overview"];
 export type Bar = components["schemas"]["Bar"];
+export type LineUse = components["schemas"]["LineUse"];
 
 /** One provider's line: who came here first, who arrived from another line, and how it ended. */
 export interface Lane {

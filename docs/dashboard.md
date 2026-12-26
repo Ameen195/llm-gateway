@@ -21,7 +21,8 @@ sees the same pages with live data at `/admin`.
 </picture>
 
 - **Overview** (above): where the requests went, what they cost, how long they took and which app
-  sent them. Every underlined number on the map opens exactly those requests. A switch between two models of one provider is no
+  sent them. Each key number is compared with the period before. Choosing a line of the map shows it alone, with its
+  requests, cost and time. Every underlined number on the map opens exactly those requests. A switch between two models of one provider is no
   change of line, so it is written below the map.
 - **Requests:** every request, with each try, wait and cost.
 - **Evaluations:** a bad prompt being caught by comparing it with the old one, message by message. The admin can
@@ -78,7 +79,7 @@ changes `$` signs. If it did, the login page would say that no admin password is
 - **Neon can sleep:** live pages load once and have a Refresh button. Only an evaluation in progress updates by
   itself, while you look at it.
 - **Speed:** with 100,000 requests on a Postgres with a quarter of a processor, the list takes 10 ms for a day and
-  200 ms for 30 days. The overview takes 25 ms and 0.9 s.
+  200 ms for 30 days. The overview takes 25 ms and 1.1 s.
 
 ## Playground with real models
 

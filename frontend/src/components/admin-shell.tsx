@@ -5,9 +5,19 @@ import { useReady } from "@/lib/browser";
 import { ask, type Live, type Loaded, Problem, SessionContext, SLOW } from "@/lib/live";
 import { BaseContext } from "@/lib/site";
 import { Header, type PageName } from "./header";
+import { Track } from "./track";
 
 /** Around every page with live data. Without a session it shows the login instead of the page. */
-export function AdminShell({ current, children }: { current: PageName; children: ReactNode }) {
+export function AdminShell({
+  current,
+  waiting = <Waiting />,
+  children,
+}: {
+  current: PageName;
+  /** What the page looks like before there is anything to show. */
+  waiting?: ReactNode;
+  children: ReactNode;
+}) {
   const ready = useReady();
   const [loggedOut, setLoggedOut] = useState(false);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -27,7 +37,7 @@ export function AdminShell({ current, children }: { current: PageName; children:
         <Header current={current} live={{ loaded: loggedOut ? null : loaded, logOut: loggedOut ? null : logOut }} />
         <main id="content" tabIndex={-1} className="outline-none">
           {/* The saved page knows nothing yet, so it only says that it is loading. */}
-          {!ready ? <Waiting /> : loggedOut ? <Login onDone={() => setLoggedOut(false)} /> : children}
+          {!ready ? waiting : loggedOut ? <Login onDone={() => setLoggedOut(false)} /> : children}
         </main>
       </SessionContext>
     </BaseContext>
@@ -90,8 +100,16 @@ function Login({ onDone }: { onDone: () => void }) {
 }
 
 /** Shows what was loaded, or why there is nothing to show yet. */
-export function WhenLoaded<T>({ live, children }: { live: Live<T>; children: (data: T, at: number) => ReactNode }) {
-  if (live.data === null) return live.problem ? <Unreachable live={live} /> : <Waiting />;
+export function WhenLoaded<T>({
+  live,
+  waiting = <Waiting />,
+  children,
+}: {
+  live: Live<T>;
+  waiting?: ReactNode;
+  children: (data: T, at: number) => ReactNode;
+}) {
+  if (live.data === null) return live.problem ? <Unreachable live={live} /> : waiting;
   return (
     <>
       {live.problem && (
@@ -106,14 +124,21 @@ export function WhenLoaded<T>({ live, children }: { live: Live<T>; children: (da
   );
 }
 
-function Waiting() {
+/** Whether this has taken so long that the gateway is probably asleep. */
+export function useSlow(): boolean {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), SLOW);
     return () => clearTimeout(timer);
   }, []);
+  return slow;
+}
+
+function Waiting() {
+  const slow = useSlow();
   return (
-    <div className="page py-16" role="status">
+    <div className="page state" role="status">
+      <Track end="waiting" />
       <h1 className="title">{slow ? "The gateway is waking up" : "Loading"}</h1>
       {slow && (
         <p className="statement">
@@ -126,14 +151,15 @@ function Waiting() {
 
 function Unreachable({ live }: { live: Live<unknown> }) {
   return (
-    <div className="page py-16" role="alert">
+    <div className="page state" role="alert">
+      <Track end="broken" />
       <h1 className="title">{live.problem!.code === "unreachable" ? "The gateway does not answer" : "That did not work"}</h1>
       <p className="statement">
         {live.problem!.code === "unreachable"
           ? "It may still be starting, or it is switched off. The sample data does not need it."
           : live.problem!.message}
       </p>
-      <p className="mt-6 flex flex-wrap items-center gap-6">
+      <p className="state-actions">
         <button type="button" className="button" onClick={live.refresh}>
           Try again
         </button>
