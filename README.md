@@ -84,9 +84,9 @@ to improve its products, so never send private data.
 
 ## What did not work
 
-- **I removed my semantic cache.** It was meant to recognise reworded questions. The rule for keeping it was written
-  before measuring. On the test questions, embeddings prevented no wrong answer that simple rules had missed, so
-  [they went](docs/caching.md#the-semantic-cache-i-removed).
+- **I removed my semantic cache.** It was meant to recognise reworded questions. At a useful setting it matched 74 of 80
+  reworded pairs, but also 9 of 120 that needed a different answer. At a safe setting it found only 3 of 41. A wrong
+  answer is worse than a missed one, so it went. [The details](docs/caching.md#the-semantic-cache-i-removed).
 - **The AI judge is not reliable enough yet.** It agreed with my labels on 33 of 40 answers, and 36 were needed. All 7
   disagreements later looked like my own labelling mistakes, but [the result stays](backend/evals/judge/RESULTS.md).
   A second check with 40 new answers, each labelled twice, is under way.
@@ -103,12 +103,14 @@ to improve its products, so never send private data.
 
 ## How it was built
 
-I built this with [Claude Code](https://claude.com/claude-code), Anthropic's AI coding assistant. It wrote the
-code, the tests and these pages. I set the goals and the order of work, decided between the options, approved each step
-before the next one began, and labelled the test data by hand.
+I built this with [Claude Code](https://claude.com/claude-code), which wrote the code, tests and pages. I also used
+Claude in chat to plan the phases and check each one before I approved it. I chose the project, made the final
+decisions, ran and tried it myself, and labelled the test data by hand.
 
 ## More
 
 [API](docs/api.md) | [Reliability and limits](docs/reliability.md) | [Caching](docs/caching.md) |
 [Evaluations](docs/evaluations.md) | [Logging and cost](docs/logging.md) | [Dashboard](docs/dashboard.md) |
 [Deployment](docs/deployment.md) | [Load test](loadtest/METHOD.md) | [Development and tests](docs/development.md)
+
+[MIT licence](LICENSE)
