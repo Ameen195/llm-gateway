@@ -8,6 +8,8 @@ import warnings
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
+from pydantic import SecretStr, ValidationError
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.auth import (
@@ -21,7 +23,7 @@ from app.core.auth import (
     set_rate_limit,
     set_text_storage,
 )
-from app.core.config import DatabaseSettings, Settings
+from app.core.config import DatabaseSettings, RedisSettings, Settings
 from app.core.database import create_engine
 from app.core.login_guard import PREFIX as LOGIN_PREFIX
 from app.core.passwords import LONGEST, SHORTEST, env_line, hash_password
@@ -143,25 +145,33 @@ async def _reservations(engine: AsyncEngine, project: str, minutes: int, release
     return await _show_budget(engine, project)
 
 
-def _hash_password() -> int:
-    """Never takes the password as an argument: those are saved in the shell's history."""
+class CannotHideError(Exception):
+    pass
+
+
+def _ask_hidden(prompt: str) -> str:
+    """For secrets. They are never arguments, because those are saved in the shell's history."""
     try:
         with warnings.catch_warnings():
             # getpass only warns when it cannot hide the typing. Then rather do not ask at all.
             warnings.simplefilter("error", getpass.GetPassWarning)
-            password = getpass.getpass("New admin password (typing stays hidden): ")
-            if not SHORTEST <= len(password) <= LONGEST:
-                print(f"It needs {SHORTEST} to {LONGEST} characters.", file=sys.stderr)
-                return 1
-            if getpass.getpass("The same again: ") != password:
-                print("These were not the same. Nothing was made.", file=sys.stderr)
-                return 1
-    except getpass.GetPassWarning, EOFError:
+            return getpass.getpass(prompt)
+    except (getpass.GetPassWarning, EOFError) as exc:
         print(
             "The typing cannot be hidden here. Run this in a terminal, and without -T if you use"
             " docker compose exec.",
             file=sys.stderr,
         )
+        raise CannotHideError from exc
+
+
+def _hash_password() -> int:
+    password = _ask_hidden("New admin password (typing stays hidden): ")
+    if not SHORTEST <= len(password) <= LONGEST:
+        print(f"It needs {SHORTEST} to {LONGEST} characters.", file=sys.stderr)
+        return 1
+    if _ask_hidden("The same again: ") != password:
+        print("These were not the same. Nothing was made.", file=sys.stderr)
         return 1
     print("\nPut this line into .env, with its single quotes:\n", file=sys.stderr)
     print(env_line(hash_password(password)))
@@ -173,12 +183,26 @@ def _hash_password() -> int:
     return 0
 
 
-async def _reset_login_limit() -> int:
-    redis = create_redis(Settings())
+async def _reset_login_limit(live: bool) -> int:
+    """With `live`, for the public server from any computer, because Render has no command line."""
+    if live:
+        typed = _ask_hidden("Upstash's address, rediss://... (typing stays hidden): ").strip()
+        try:
+            settings = RedisSettings(environment="production", redis_url=SecretStr(typed))
+        except ValidationError:
+            print("It must start with rediss://. Nothing was changed.", file=sys.stderr)
+            return 1
+    else:
+        settings = RedisSettings()
+    redis = create_redis(settings)
     try:
         keys = [key async for key in redis.scan_iter(match=f"{LOGIN_PREFIX}*")]
         if keys:
             await redis.delete(*keys)
+    except (RedisError, OSError, ValueError) as error:
+        # Only the kind of error: the text can contain the address.
+        print(f"Redis does not answer: {type(error).__name__}", file=sys.stderr)
+        return 1
     finally:
         await redis.aclose()
     print("Wrong passwords so far are forgotten. You can log in again.", file=sys.stderr)
@@ -288,13 +312,21 @@ async def main(arguments: list[str]) -> int:
         help="choose the dashboard's admin password",
         description="Asks for a password without showing it, and prints a line for .env.",
     )
-    commands.add_parser("reset-login-limit", help="allow logins again after too many attempts")
+    reset = commands.add_parser(
+        "reset-login-limit", help="allow logins again after too many attempts"
+    )
+    reset.add_argument(
+        "--live", action="store_true", help="for the public server: asks for Upstash's address"
+    )
     options = parser.parse_args(arguments)
 
-    if options.command == "hash-password":
-        return _hash_password()
-    if options.command == "reset-login-limit":
-        return await _reset_login_limit()
+    try:
+        if options.command == "hash-password":
+            return _hash_password()
+        if options.command == "reset-login-limit":
+            return await _reset_login_limit(options.live)
+    except CannotHideError:
+        return 1
     engine = create_engine(DatabaseSettings())
     try:
         if options.command == "create-key":

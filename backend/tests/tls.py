@@ -31,6 +31,35 @@ class TlsPostgres:
             writer.transport.abort()
 
 
+async def _copy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    with suppress(OSError):
+        while data := await reader.read(65536):
+            writer.write(data)
+            await writer.drain()
+    writer.close()
+
+
+@asynccontextmanager
+async def tls_redis(context: ssl.SSLContext, url: str) -> AsyncIterator[int]:
+    """Puts TLS in front of the test Redis, so that it looks like Upstash. Yields the port."""
+    real = make_url(url)
+    writers: set[asyncio.StreamWriter] = set()
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writers.add(writer)
+        up_reader, up_writer = await asyncio.open_connection(real.host, real.port or 6379)
+        await asyncio.gather(_copy(reader, up_writer), _copy(up_reader, writer))
+        writers.discard(writer)
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0, ssl=context)
+    try:
+        yield server.sockets[0].getsockname()[1]
+    finally:
+        server.close()
+        for writer in writers:
+            writer.transport.abort()
+
+
 @asynccontextmanager
 async def tls_postgres(context: ssl.SSLContext | None) -> AsyncIterator[TlsPostgres]:
     """Without a context it says that it has no TLS."""
@@ -38,13 +67,6 @@ async def tls_postgres(context: ssl.SSLContext | None) -> AsyncIterator[TlsPostg
     real = make_url(POSTGRES_URL)
     if context is not None:
         context.sni_callback = lambda _, name, __: state.names.append(name)
-
-    async def copy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        with suppress(OSError):
-            while data := await reader.read(65536):
-                writer.write(data)
-                await writer.drain()
-        writer.close()
 
     async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         with suppress(OSError, asyncio.IncompleteReadError):
@@ -65,7 +87,7 @@ async def tls_postgres(context: ssl.SSLContext | None) -> AsyncIterator[TlsPostg
             try:
                 up_reader, up_writer = await asyncio.open_connection(real.host, real.port or 5432)
                 up_writer.write(first)
-                await asyncio.gather(copy(reader, up_writer), copy(up_reader, writer))
+                await asyncio.gather(_copy(reader, up_writer), _copy(up_reader, writer))
             finally:
                 state.open -= 1
                 state.writers.discard(writer)

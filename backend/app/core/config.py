@@ -14,9 +14,7 @@ from app.core.database_url import DatabaseAddress, read_database_url
 SHORTEST_SECRET = 32
 
 
-class DatabaseSettings(BaseSettings):
-    """All that a migration needs, so the job that runs it gets no other secret."""
-
+class CommonSettings(BaseSettings):
     # Pydantic puts the offending value in its error text by default, which would print a
     # database password in the startup log if the URL were malformed.
     model_config = SettingsConfigDict(hide_input_in_errors=True, frozen=True)
@@ -24,14 +22,18 @@ class DatabaseSettings(BaseSettings):
     # The strict one is the default, so forgetting this can only make a server too careful. Docker
     # Compose sets "local".
     environment: Literal["production", "local"] = "production"
-
-    # SecretStr because it contains a password: repr() and logs show '**********'.
-    database_url: SecretStr
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+
+class DatabaseSettings(CommonSettings):
+    """All that a migration needs, so the job that runs it gets no other secret."""
+
+    # SecretStr because it contains a password: repr() and logs show '**********'.
+    database_url: SecretStr
 
     @property
     def database(self) -> DatabaseAddress:
@@ -48,8 +50,23 @@ class DatabaseSettings(BaseSettings):
         return self
 
 
-class Settings(DatabaseSettings):
+class RedisSettings(CommonSettings):
+    """All that ending a login lockout needs."""
+
     redis_url: SecretStr
+
+    @model_validator(mode="after")
+    def _redis_url_is_usable(self) -> Self:
+        url = self.redis_url.get_secret_value()
+        if self.is_production and not url.startswith("rediss://"):
+            # Without the second s, the password and everything else would travel unencrypted.
+            raise ValueError("REDIS_URL must start with rediss://, with two s, in production")
+        if not url.startswith(("redis://", "rediss://")):
+            raise ValueError("REDIS_URL must start with redis:// or rediss://")
+        return self
+
+
+class Settings(DatabaseSettings, RedisSettings):
     # Signs gateway keys. There is no default, because a default would be public.
     key_signing_secret: SecretStr | None = None
     health_timeout_seconds: float = Field(default=2.0, gt=0)
@@ -106,10 +123,3 @@ class Settings(DatabaseSettings):
         elif len(secret.get_secret_value()) < SHORTEST_SECRET:
             raise ValueError(f"KEY_SIGNING_SECRET needs at least {SHORTEST_SECRET} characters")
         return self
-
-    @field_validator("redis_url")
-    @classmethod
-    def _require_redis(cls, value: SecretStr) -> SecretStr:
-        if not value.get_secret_value().startswith(("redis://", "rediss://")):
-            raise ValueError("must start with redis:// or rediss://")
-        return value

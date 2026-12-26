@@ -20,9 +20,10 @@ from sqlalchemy import event, make_url, text
 
 from app.cli import main as cli
 from app.core.auth import KeySigner
-from app.core.config import DatabaseSettings, Settings
+from app.core.config import DatabaseSettings, RedisSettings, Settings
 from app.core.database import MAX_OVERFLOW, POOL_SIZE, create_engine
 from app.core.database_url import read_database_url
+from app.core.login_guard import LoginGuard
 from tests.conftest import (
     ADMIN_PASSWORD,
     ALEMBIC_INI,
@@ -34,8 +35,9 @@ from tests.conftest import (
     running_gateway,
 )
 from tests.test_admin_login import all_routes, call
-from tests.tls import TlsPostgres, tls_postgres
+from tests.tls import TlsPostgres, tls_postgres, tls_redis
 
+UPSTASH = "cool-mouse-12345.upstash.io"
 NEON = "ep-cool-darkness-123456.ap-southeast-1.aws.neon.tech"
 LIKE_NEON = f"postgresql://owner:hunter2@{NEON}/neondb?sslmode=require&channel_binding=require"
 SECRET = "s" * 43 + "="  # As long as the one that Render makes.
@@ -97,6 +99,19 @@ def test_no_file_that_we_ship_contains_a_signing_secret() -> None:
     ]
 
 
+@pytest.mark.parametrize("url", ["redis://:hunter2@cache.upstash.io:6379", "http://hunter2", ""])
+def test_redis_without_encryption_is_refused(production: pytest.MonkeyPatch, url: str) -> None:
+    production.setenv("REDIS_URL", url)
+    with pytest.raises(ValidationError, match="REDIS_URL must start with rediss://") as error:
+        Settings()
+    assert "hunter2" not in str(error.value)
+
+
+def test_redis_without_encryption_is_fine_locally(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:6379/0")
+    assert RedisSettings().redis_url.get_secret_value() == "redis://127.0.0.1:6379/0"
+
+
 @pytest.mark.parametrize(
     ("url", "problem"),
     [
@@ -143,12 +158,12 @@ def authority(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> trustme.CA:
 
 
 @pytest.fixture(autouse=True)
-def _neon_is_here(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Neon's name leads to this computer, so names in certificates are checked for real."""
+def _neon_and_upstash_are_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Their names lead to this computer, so names in certificates are checked for real."""
     real = socket.getaddrinfo
 
     def look_up(host: Any, *args: Any, **kwargs: Any) -> Any:
-        return real("127.0.0.1" if host == NEON else host, *args, **kwargs)
+        return real("127.0.0.1" if host in (NEON, UPSTASH) else host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", look_up)
 
@@ -164,6 +179,10 @@ def through(postgres: TlsPostgres, database_url: str) -> str:
     url = make_url(database_url).set(drivername="postgresql", host=NEON, port=postgres.port)
     address = url.render_as_string(hide_password=False)
     return f"{address}?sslmode=require&channel_binding=require"
+
+
+def like_upstash(port: int, url: str) -> SecretStr:
+    return SecretStr(f"rediss://{UPSTASH}:{port}/{make_url(url).database}")
 
 
 def engine_for(url: str) -> Any:
@@ -297,8 +316,10 @@ async def public(authority: trustme.CA, migrated_database: str) -> AsyncIterator
     """The gateway as it will be on Render, with a database behind an address like Neon's."""
     async with (
         tls_postgres(server_context(authority)) as postgres,
+        tls_redis(server_context(authority, UPSTASH), REDIS_URL) as redis_port,
         running_gateway(
             through(postgres, migrated_database),
+            redis_url=like_upstash(redis_port, REDIS_URL),
             environment="production",
             key_signing_secret=SecretStr(SECRET),
         ) as gateway,
@@ -403,9 +424,55 @@ async def test_only_the_admin_can_ask_for_health(public: Gateway) -> None:
 # --- Redis ---------------------------------------------------------------------------------------
 
 
+async def test_a_lockout_on_the_public_server_can_be_ended_from_another_computer(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    authority: trustme.CA,
+    migrated_database: str,
+) -> None:
+    """Render has no command line, so the reset has to work with nothing but Upstash's address."""
+    plain = REDIS_URL.rsplit("/", 1)[0] + "/12"  # The reset deletes the counters of all tests here.
+    async with (
+        tls_redis(server_context(authority, UPSTASH), plain) as port,
+        running_gateway(migrated_database, redis_url=like_upstash(port, plain)) as gateway,
+        Redis.from_url(plain) as redis,
+    ):
+        await redis.flushdb()
+        await redis.set("rate:gw_other", "1", ex=60)
+        gateway.app.state.login_guard = LoginGuard(gateway.app.state.redis_link)
+
+        async def log_in(password: str, address: str) -> int:
+            headers = {"X-Forwarded-For": address}
+            body = {"password": password}
+            return (
+                await call(gateway, "POST", "/admin/login", json=body, headers=headers)
+            ).status_code
+
+        # A stranger with ever new addresses uses up the total, so even you have to wait.
+        wrong = [await log_in("wrong", f"stranger-{number}") for number in range(31)]
+        assert wrong == [401] * 30 + [429]
+        assert await log_in(ADMIN_PASSWORD, "you") == 429
+
+        # The other computer knows nothing about the server.
+        for name in ("ENVIRONMENT", "REDIS_URL", "DATABASE_URL"):
+            monkeypatch.delenv(name, raising=False)
+        address = like_upstash(port, plain).get_secret_value()
+        for typed, expected in (
+            (address.replace("rediss:", "redis:"), 1),
+            (address.replace(UPSTASH, "127.0.0.1"), 1),  # not the server in the certificate
+            (address, 0),
+        ):
+            monkeypatch.setattr("getpass.getpass", lambda _, typed=typed: typed)
+            assert await cli(["reset-login-limit", "--live"]) == expected
+            assert await log_in(ADMIN_PASSWORD, "you") == (429 if expected else 200)
+        assert await redis.exists("rate:gw_other")  # Nothing else was deleted.
+        assert UPSTASH not in "".join(capsys.readouterr())
+        await redis.flushdb()
+
+
 async def test_everything_in_redis_expires(migrated_database: str) -> None:
     """When Upstash is full it drops keys with an expiry date first, and any others after that."""
-    url = make_url(REDIS_URL).set(database="14").render_as_string(hide_password=False)
+    url = make_url(REDIS_URL).set(database="13").render_as_string(hide_password=False)
     async with Redis.from_url(url, decode_responses=True) as redis:
         await redis.flushdb()
         async with running_gateway(migrated_database, redis_url=SecretStr(url)) as gateway:

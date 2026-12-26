@@ -6,14 +6,14 @@ from collections.abc import Awaitable, Callable
 import structlog
 from redis.asyncio import Redis
 
-from app.core.config import Settings
+from app.core.config import RedisSettings
 
 log = structlog.stdlib.get_logger("app.redis")
 
 RECHECK_SECONDS = 10.0
 
 
-def create_redis(settings: Settings) -> Redis:
+def create_redis(settings: RedisSettings) -> Redis:
     """Build the client. Nothing connects until the first command."""
     return Redis.from_url(settings.redis_url.get_secret_value(), decode_responses=True)
 
