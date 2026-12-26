@@ -3,7 +3,7 @@
 An app sends its AI requests through this gateway instead of straight to Gemini or Groq. It then knows what every
 request costs, survives an outage, and finds out when a changed prompt gives worse answers.
 
-**Live demo:** _the link follows after the launch_ | **Video, 90 seconds:** _the link follows_
+**Live demo:** [llm-gateway-lovat.vercel.app](https://llm-gateway-lovat.vercel.app), with sample data | **Video, 90 seconds:** _the link follows_
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/map-dark.png">

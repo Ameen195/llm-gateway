@@ -2,8 +2,8 @@
 
 [Back to the README](../README.md)
 
-The gateway runs on Render, with Neon for Postgres and Upstash for Redis, all in Singapore. The dashboard goes on
-Vercel, which is the next step. All four on their free plans.
+The gateway runs on Render, with Neon for Postgres and Upstash for Redis, all in Singapore. The dashboard is on
+Vercel. All four on their free plans.
 
 `ENVIRONMENT` is `production` unless something else is set, and Docker Compose sets `local`. In production the gateway
 refuses to start without these three:
