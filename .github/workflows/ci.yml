@@ -4,13 +4,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  # To deploy again, or to try a deployment after changing a secret.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never on main, where it could stop a deployment halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Actions are pinned to commits, because a tag can be moved to different code later.
 jobs:
@@ -159,3 +162,41 @@ jobs:
           test "$code" -eq 2
       - if: failure()
         run: docker compose logs
+
+  # Off until the repository variable DEPLOY is "on". Setting it to anything else stops deployments,
+  # which is the first step when a bad one has to be undone.
+  #
+  # The migrations run first, while the old version is still serving. So each one has to work with the
+  # version before it as well: add first, and remove only in a later deployment.
+  deploy:
+    name: Migrate and deploy
+    needs: [quality, dashboard, live-dashboard, compose, evaluations]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DEPLOY == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Its secrets are only given to jobs on main.
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          working-directory: backend
+      - run: uv sync --locked --no-dev
+        working-directory: backend
+      - name: Update the tables and prices
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          uv run --no-sync alembic upgrade head
+          uv run --no-sync python -m app.cli sync-prices
+      # Render answers at once and builds afterwards. If that fails, the old version goes on running.
+      - name: Tell Render to deploy this commit
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          test -n "$HOOK" || { echo "The secret RENDER_DEPLOY_HOOK is missing."; exit 1; }
+          curl --fail --silent --show-error --output /dev/null --request POST "$HOOK&ref=$GITHUB_SHA"

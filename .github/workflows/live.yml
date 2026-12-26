@@ -1,0 +1,49 @@
+name: Live check
+
+# Once a week, 30 mock cases against the public gateway. It shows that everything still works together,
+# and keeps Upstash from deleting the free database, which happens after about 30 days without requests.
+# GitHub stops scheduled workflows after 60 days without activity in the repository.
+#
+# Off until the repository variable GATEWAY_URL is set, such as https://llm-gateway.onrender.com
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live
+
+jobs:
+  mock-cases:
+    name: The live gateway works
+    if: github.ref == 'refs/heads/main' && vars.GATEWAY_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    env:
+      GATEWAY_URL: ${{ vars.GATEWAY_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          working-directory: backend
+      - run: uv sync --locked --no-dev
+        working-directory: backend
+      - name: Wake it up, which takes about a minute
+        run: >-
+          curl --fail --silent --show-error --max-time 120
+          --retry 5 --retry-all-errors --retry-delay 10 "$GATEWAY_URL/livez"
+      # The mock costs nothing, and --max-cost 0 makes sure of it.
+      - name: Run the evaluation
+        working-directory: backend
+        env:
+          GATEWAY_API_KEY: ${{ secrets.GATEWAY_API_KEY }}
+        run: >-
+          uv run --no-sync python -m gateway eval evals/support/prompt.toml
+          --dataset evals/support/cases.csv --fail-below 0.85 --max-cost 0
