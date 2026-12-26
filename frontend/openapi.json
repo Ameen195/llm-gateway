@@ -805,6 +805,41 @@
         "title": "Bar",
         "description": "One hour or day of the period."
       },
+      "Before": {
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd"
+          },
+          "saved_usd": {
+            "type": "string",
+            "title": "Saved Usd"
+          },
+          "p95_ms": {
+            "type": "integer",
+            "title": "P95 Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "requests",
+          "failed",
+          "cost_usd",
+          "saved_usd",
+          "p95_ms"
+        ],
+        "title": "Before",
+        "description": "The period before this one."
+      },
       "CaseCheck": {
         "properties": {
           "type": {
@@ -1130,6 +1165,53 @@
           "cancelled"
         ]
       },
+      "LineUse": {
+        "properties": {
+          "cached": {
+            "type": "boolean",
+            "title": "Cached"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd"
+          },
+          "p50_ms": {
+            "type": "integer",
+            "title": "P50 Ms"
+          },
+          "p95_ms": {
+            "type": "integer",
+            "title": "P95 Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cached",
+          "provider",
+          "requests",
+          "cost_usd",
+          "p50_ms",
+          "p95_ms"
+        ],
+        "title": "LineUse",
+        "description": "Requests that ended on one line of the map. Their cost includes tries on other lines."
+      },
       "Login": {
         "properties": {
           "password": {
@@ -1256,12 +1338,29 @@
             ],
             "title": "Slowest Ms"
           },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Before"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "routes": {
             "items": {
               "$ref": "#/components/schemas/RouteCount"
             },
             "type": "array",
             "title": "Routes"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineUse"
+            },
+            "type": "array",
+            "title": "Lines"
           },
           "bars": {
             "items": {
@@ -1290,7 +1389,9 @@
           "p95_ms",
           "cached_p50_ms",
           "slowest_ms",
+          "before",
           "routes",
+          "lines",
           "bars",
           "projects"
         ],

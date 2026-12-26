@@ -69,6 +69,18 @@ async def test_every_kind_of_request_is_counted_once(gateway: Gateway) -> None:
     assert Decimal(found["saved_usd"]) == 2 * COST
     assert found["unknown_costs"] == 0
     assert found["p50_ms"] <= found["p95_ms"] <= found["slowest_ms"]
+    lines = {(line["cached"], line["provider"]): line for line in found["lines"]}
+    assert {line: use["requests"] for line, use in lines.items()} == {
+        (True, None): 2,
+        (False, "gemini"): 3,
+        (False, "groq"): 1,
+        (False, None): 1,
+    }
+    assert Decimal(lines[False, "groq"]["cost_usd"]) == COST
+    assert Decimal(lines[True, None]["cost_usd"]) == 0
+    assert sum(Decimal(line["cost_usd"]) for line in lines.values()) == 3 * COST
+    assert all(line["p50_ms"] <= line["p95_ms"] for line in lines.values())
+    assert found["before"] is None
     [project] = found["projects"]
     assert (project["requests"], project["cached"], project["failed"]) == (7, 2, 2)
     assert found["bars"][-1] == {
@@ -94,6 +106,28 @@ async def test_only_the_period_counts(gateway: Gateway) -> None:
     await get(gateway, "/overview", expect=400, days=2)
 
 
+async def test_the_period_before_is_compared(gateway: Gateway) -> None:
+    await gateway.cache()
+    for _ in range(2):
+        await send(gateway, ask("gemini/ok", content="the cache", temperature=0))
+    await send(gateway, ask("gemini/400"))
+    await age(gateway, hours=30)
+    await send(gateway, ask("gemini/ok"))
+    await age(gateway, days=3)
+    await send(gateway, ask("gemini/ok"))
+    await gateway.logs()
+
+    day = await get(gateway, "/overview", days=1)
+    assert day["requests"] == 1
+    before = day["before"]
+    assert (before["requests"], before["failed"]) == (3, 1)
+    assert (Decimal(before["cost_usd"]), Decimal(before["saved_usd"])) == (COST, COST)
+    assert before["p95_ms"] > 0
+    # Everything is in the last week, so there is nothing before it.
+    week = await get(gateway, "/overview", days=7)
+    assert (week["requests"], week["before"]) == (5, None)
+
+
 async def test_a_request_at_the_very_edge_has_a_bar(gateway: Gateway) -> None:
     await send(gateway, ask("gemini/ok"))
     [row] = await gateway.logs()
@@ -109,7 +143,8 @@ async def test_a_request_at_the_very_edge_has_a_bar(gateway: Gateway) -> None:
 async def test_a_gateway_without_requests(gateway: Gateway) -> None:
     found = await get(gateway, "/overview", days=30)
     assert (found["requests"], found["cost_usd"], found["p50_ms"]) == (0, "0", None)
-    assert (found["routes"], found["projects"]) == ([], [])
+    assert (found["routes"], found["lines"], found["projects"]) == ([], [], [])
+    assert found["before"] is None
 
 
 async def test_unknown_prices_are_not_shown_as_free(gateway: Gateway) -> None:
@@ -279,6 +314,11 @@ def test_all_samples_were_made_together() -> None:
     assert len({sample(name)["captured_at"] for name in names}) == 1
 
 
+def nearest_rank(values: list[int], percent: int) -> int:
+    """As Postgres does it in percentile_disc."""
+    return sorted(values)[max(0, -(-len(values) * percent // 100) - 1)]
+
+
 def test_the_sample_overview_agrees_with_the_sample_requests() -> None:
     made = datetime.fromisoformat(sample("overview")["captured_at"])
     requests = sample("requests")["requests"]
@@ -289,6 +329,27 @@ def test_the_sample_overview_agrees_with_the_sample_requests() -> None:
         assert found.requests == len(inside) == sum(route.requests for route in found.routes)
         assert found.cost_usd == sum(Decimal(r["cost_usd"]) for r in inside)
         assert found.requests == sum(bar.requests for bar in found.bars)
+        assert found.requests == sum(line.requests for line in found.lines)
+        assert found.cost_usd == sum(line.cost_usd for line in found.lines)
+
+        earlier = since - timedelta(days=found.days)
+        then = [r for r in requests if earlier < datetime.fromisoformat(r["started_at"]) <= since]
+        if found.before is None:
+            assert then == []
+            continue
+        assert found.before.requests == len(then)
+        assert found.before.failed == sum(r["status"] == "error" for r in then)
+        assert found.before.cost_usd == sum(Decimal(r["cost_usd"]) for r in then)
+        assert found.before.p95_ms == nearest_rank([r["latency_ms"] for r in then], 95)
+        for line in found.lines:
+            on_it = [
+                r["latency_ms"]
+                for r in inside
+                if (r["cache_status"] in ("hit", "joined")) == line.cached
+                and (line.cached or (r["model"] or "/").split("/")[0] == (line.provider or ""))
+            ]
+            assert len(on_it) == line.requests
+            assert line.p50_ms == nearest_rank(on_it, 50)
 
 
 def test_the_sample_projects() -> None:

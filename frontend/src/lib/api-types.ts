@@ -331,6 +331,22 @@ export interface components {
             /** Cost Usd */
             cost_usd: string;
         };
+        /**
+         * Before
+         * @description The period before this one.
+         */
+        Before: {
+            /** Requests */
+            requests: number;
+            /** Failed */
+            failed: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /** Saved Usd */
+            saved_usd: string;
+            /** P95 Ms */
+            p95_ms: number;
+        };
         /** CaseCheck */
         CaseCheck: {
             /** Type */
@@ -450,6 +466,24 @@ export interface components {
         };
         /** @enum {string} */
         Kind: "direct" | "fallback" | "retry" | "cached" | "failed" | "cancelled";
+        /**
+         * LineUse
+         * @description Requests that ended on one line of the map. Their cost includes tries on other lines.
+         */
+        LineUse: {
+            /** Cached */
+            cached: boolean;
+            /** Provider */
+            provider: string | null;
+            /** Requests */
+            requests: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /** P50 Ms */
+            p50_ms: number;
+            /** P95 Ms */
+            p95_ms: number;
+        };
         /** Login */
         Login: {
             /** Password */
@@ -496,8 +530,11 @@ export interface components {
             cached_p50_ms: number | null;
             /** Slowest Ms */
             slowest_ms: number | null;
+            before: components["schemas"]["Before"] | null;
             /** Routes */
             routes: components["schemas"]["RouteCount"][];
+            /** Lines */
+            lines: components["schemas"]["LineUse"][];
             /** Bars */
             bars: components["schemas"]["Bar"][];
             /** Projects */
