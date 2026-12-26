@@ -6,9 +6,11 @@ request costs, survives an outage, and finds out when a changed prompt gives wor
 **Live demo:** _the link follows after the launch_ | **Video, 90 seconds:** _the link follows_
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/overview-dark.png">
-  <img alt="The dashboard's Overview: 93 requests drawn as lines to Gemini, Groq and the cache, with 5 that switched from Gemini to Groq. Sample data." src="docs/overview-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/map-dark.png">
+  <img alt="93 requests drawn as lines: 32 answered from the cache, 36 by Gemini and 21 by Groq. 5 switched to Groq when Gemini failed." src="docs/map-light.png">
 </picture>
+
+_From the dashboard, with simulated sample data._
 
 | Measured on my laptop, with a mock instead of real AI | |
 |---|---|
@@ -95,8 +97,8 @@ to improve its products, so never send private data.
   easy to explain away afterwards.
 - **Labels made by a person need checking too.** I trusted mine more than the judge, and that was the weak part.
 - **A good average can hide damage.** A prompt that scored 90% had stopped handling one kind of message completely.
-- **Free hosting changes the design.** The database is only free while it can sleep, so nothing polls it, and strangers
-  cannot wake it.
+- **Free hosting changes the design.** The database is only free while it can sleep, so nothing polls it, and made-up
+  keys never reach it.
 - **A test that cannot fail proves nothing.** So bugs were planted on purpose, to see whether the tests notice.
 
 ## How it was built

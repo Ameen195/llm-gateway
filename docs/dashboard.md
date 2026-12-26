@@ -15,7 +15,12 @@ npm start
 Then open http://127.0.0.1:3000. Visitors see sample data, which needs neither Docker nor the gateway. The admin
 sees the same pages with live data at `/admin`.
 
-- **Overview** (the picture in the README): where the requests went, what they cost, how long they took and which app
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="overview-dark.png">
+  <img alt="The dashboard's Overview: 93 requests drawn as lines to Gemini, Groq and the cache, with 5 that switched from Gemini to Groq. Sample data." src="overview-light.png">
+</picture>
+
+- **Overview** (above): where the requests went, what they cost, how long they took and which app
   sent them. Every underlined number on the map opens exactly those requests. A switch between two models of one provider is no
   change of line, so it is written below the map.
 - **Requests:** every request, with each try, wait and cost.
