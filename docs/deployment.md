@@ -20,6 +20,12 @@ refuses to start without these three:
 the others have the wrong one. The dashboard still lists them, but apps get a 401 and need new keys. Putting the old
 secret back makes the old keys work again.
 
+## After changing REDIS_URL
+
+Log in to the dashboard, then open `/api/admin/health` on the dashboard's address in the same browser. `redis` has to
+say `ok`. The gateway keeps running without Redis and counts the limits in its own memory, so `/livez` and the dashboard
+look normal with a wrong address. The only other sign is the line `redis_down` in Render's log.
+
 ## Which Neon address
 
 The direct one, for the app and for migrations. With "Connection pooling" turned off, the address has no
@@ -63,7 +69,7 @@ It asks for Upstash's address, the same one as in Render's `REDIS_URL`, and does
 saves nothing, needs no other setting, and deletes only the counted attempts. You can log in at once.
 
 - **No computer with the code at hand?** Open the database in Upstash's console and delete every key that starts with
-  `login:`. This way has not been tried yet, because the database does not exist yet.
+  `login:`. This way has not been tried yet.
 - **Redis was down at the time?** Then the gateway counted in its own memory. Restart it on Render.
 - **It keeps happening?** Somebody is guessing. They get 30 tries an hour, so a long password is safe.
 
