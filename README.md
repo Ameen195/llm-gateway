@@ -327,10 +327,33 @@ for billing anyone. If they were, that choice would have to change.
 | Endpoint | Checks | Use it for |
 |---|---|---|
 | `/livez` | Only that the process is running | Render's health check, keep-alive pings |
-| `/health` | Postgres and Redis; 503 if either is down | People, CI, monitoring |
+| `/health` | Postgres and Redis; 503 if either is down | People and CI, on your own computer |
+| `/admin/health` | The same, after logging in | The admin, on a public server |
 
-Never point a frequent ping at `/health`. Each call queries Postgres, which stops Neon from
-scaling to zero and uses up its free compute hours.
+Each call to the last two queries Postgres, which stops Neon from scaling to zero and uses up its free
+compute hours. So `/health` does not exist in production, where strangers could call it.
+
+## On a public server
+
+Not deployed yet. `ENVIRONMENT` is `production` unless something else is set, and Docker Compose sets `local`. In
+production the gateway refuses to start without these two:
+
+- **A secret for signing keys,** `KEY_SIGNING_SECRET`, with at least 32 characters. There is no default, because a
+  default would be public. Made-up keys are then refused without asking Postgres, so strangers cannot keep Neon awake.
+- **An encrypted database.** `DATABASE_URL` is Neon's address exactly as Neon shows it. The gateway also checks the
+  server's certificate, which `sslmode=require` alone would not.
+
+**Warning: setting or changing the secret stops every older key at once.** Keys made without it have no signature, and
+the others have the wrong one. The dashboard still lists them, but apps get a 401 and need new keys. Putting the old
+secret back makes the old keys work again.
+
+**Neon's direct address, for the app and for migrations.** With "Connection pooling" turned off, the address has no
+`-pooler` in it, and the gateway refuses one that does. Neon says migrations need the direct one. The app has a pool of
+its own with at most 15 connections, or 30 while a deployment replaces it, and Neon's smallest size allows about 105.
+A second pool would add nothing.
+
+`render.yaml` describes the service. GitHub updates the tables and then tells Render to deploy, only on `main`, after
+all tests, and only while the repository variable `DEPLOY` is `on`.
 
 ## Dashboard
 
@@ -465,5 +488,5 @@ uv run pytest -n 4
 Tests use the real Postgres and Redis, in a database they create and drop themselves. They never call
 Gemini or Groq: those adapters run against a fake server inside the tests.
 
-To create a migration, set `DATABASE_URL` and `REDIS_URL` as in `.env.example`, then run
+To create a migration, set `ENVIRONMENT` and `DATABASE_URL` as in `.env.example`, then run
 `uv run alembic revision --autogenerate -m "describe the change"`.

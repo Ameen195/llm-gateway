@@ -13,8 +13,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.cli import main as cli
-from app.core.auth import create_key, revoke_key, set_text_storage
-from tests.conftest import REDIS_URL, Gateway, running_gateway
+from app.core.auth import revoke_key, set_text_storage
+from tests.conftest import REDIS_URL, Gateway, create_key, running_gateway
 
 ReadLogs = Callable[[], list[dict[str, Any]]]
 

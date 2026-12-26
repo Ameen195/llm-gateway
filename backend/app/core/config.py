@@ -4,21 +4,54 @@ There are no defaults for connection URLs: a missing or malformed one stops the 
 startup instead of failing on the first request.
 """
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.database_url import DatabaseAddress, read_database_url
 
-class Settings(BaseSettings):
+SHORTEST_SECRET = 32
+
+
+class DatabaseSettings(BaseSettings):
+    """All that a migration needs, so the job that runs it gets no other secret."""
+
     # Pydantic puts the offending value in its error text by default, which would print a
     # database password in the startup log if the URL were malformed.
     model_config = SettingsConfigDict(hide_input_in_errors=True, frozen=True)
 
-    # SecretStr because both URLs contain passwords: repr() and logs show '**********'.
+    # The strict one is the default, so forgetting this can only make a server too careful. Docker
+    # Compose sets "local".
+    environment: Literal["production", "local"] = "production"
+
+    # SecretStr because it contains a password: repr() and logs show '**********'.
     database_url: SecretStr
-    redis_url: SecretStr
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def database(self) -> DatabaseAddress:
+        return read_database_url(
+            self.database_url.get_secret_value(), production=self.is_production
+        )
+
+    @model_validator(mode="after")
+    def _database_url_is_usable(self) -> Self:
+        try:
+            _ = self.database
+        except ValueError as exc:
+            raise ValueError(f"DATABASE_URL {exc}") from None
+        return self
+
+
+class Settings(DatabaseSettings):
+    redis_url: SecretStr
+    # Signs gateway keys. There is no default, because a default would be public.
+    key_signing_secret: SecretStr | None = None
     health_timeout_seconds: float = Field(default=2.0, gt=0)
 
     # Optional: a provider without a key is switched off.
@@ -53,19 +86,26 @@ class Settings(BaseSettings):
 
     max_request_bytes: int = Field(default=1_000_000, gt=0)
 
-    @field_validator("gemini_api_key", "groq_api_key", "admin_password_hash")
+    @field_validator("gemini_api_key", "groq_api_key", "admin_password_hash", "key_signing_secret")
     @classmethod
     def _blank_means_unset(cls, value: SecretStr | None) -> SecretStr | None:
         """.env.example lists them with no value, which arrives as an empty string."""
         stripped = value.get_secret_value().strip() if value else ""
         return SecretStr(stripped) if stripped else None
 
-    @field_validator("database_url")
-    @classmethod
-    def _require_async_postgres(cls, value: SecretStr) -> SecretStr:
-        if not value.get_secret_value().startswith("postgresql+asyncpg://"):
-            raise ValueError("must start with postgresql+asyncpg://")
-        return value
+    @model_validator(mode="after")
+    def _keys_can_be_signed(self) -> Self:
+        secret = self.key_signing_secret
+        if secret is None:
+            if self.is_production:
+                raise ValueError(
+                    "KEY_SIGNING_SECRET is missing. Set it to a random text, for example from"
+                    " `openssl rand -base64 32`, and keep it: changing it stops every gateway key."
+                    " On your own computer, set ENVIRONMENT=local instead"
+                )
+        elif len(secret.get_secret_value()) < SHORTEST_SECRET:
+            raise ValueError(f"KEY_SIGNING_SECRET needs at least {SHORTEST_SECRET} characters")
+        return self
 
     @field_validator("redis_url")
     @classmethod

@@ -5,7 +5,7 @@ import asyncio
 from alembic import context
 from sqlalchemy import Connection
 
-from app.core.config import Settings
+from app.core.config import DatabaseSettings
 from app.core.database import create_engine
 from app.core.logging import configure_logging
 from app.models import Base
@@ -18,7 +18,7 @@ def run_migrations(connection: Connection) -> None:
 
 
 async def main() -> None:
-    settings = Settings()
+    settings = DatabaseSettings()
     configure_logging(settings.log_level)
     engine = create_engine(settings)
     try:

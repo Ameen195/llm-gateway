@@ -7,9 +7,9 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.cli import main as cli
-from app.core.auth import create_key, find_key, revoke_key
+from app.core.auth import revoke_key
 from app.models import ApiKey
-from tests.conftest import REDIS_URL, Gateway
+from tests.conftest import REDIS_URL, Gateway, create_key, find_key
 
 UNKNOWN_KEY = "gw_" + "a" * 43
 

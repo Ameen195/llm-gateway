@@ -16,11 +16,11 @@ from sqlalchemy import text
 
 from app.admin.playground import BUDGET, LONGEST_QUESTION, LONGEST_REPLY, PLAYGROUND, PLAYGROUND_KEY
 from app.admin.sessions import COOKIE
-from app.core.auth import create_key, set_cache, set_fallbacks
+from app.core.auth import set_cache, set_fallbacks
 from app.core.redis import RedisLink
 from app.services.budget import set_budget
 from app.services.rate_limit import RateLimiter
-from tests.conftest import OWN_PAGE, Gateway, running_gateway
+from tests.conftest import OWN_PAGE, Gateway, create_key, running_gateway
 from tests.test_admin_login import expire
 
 

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.admin.playground import PLAYGROUND, PLAYGROUND_KEY
 from app.admin.projects import FallbackChain
 from app.core.auth import (
+    KeySigner,
     create_key,
     replace_fallbacks,
     revoke_key,
@@ -123,14 +124,20 @@ async def change_key(engine: AsyncEngine, prefix: str, change: KeyChange) -> Non
     log.info("admin_changed_key", prefix=prefix, changed=sorted(change.model_fields_set))
 
 
-async def make_key(engine: AsyncEngine, new: NewKey) -> str:
+async def make_key(engine: AsyncEngine, new: NewKey, signer: KeySigner) -> str:
     """The only time that the key can be seen."""
     if new.project == PLAYGROUND:
         raise NotPossibleError(
             "This is the playground's own project, so that its cost stays separate. Choose"
             " another name."
         )
-    key = await create_key(engine, new.project, evals=new.evals, per_minute=new.requests_per_minute)
+    key = await create_key(
+        engine,
+        new.project,
+        signer=signer,
+        evals=new.evals,
+        per_minute=new.requests_per_minute,
+    )
     log.info("admin_created_key", project=new.project, prefix=key[:11])
     return key
 

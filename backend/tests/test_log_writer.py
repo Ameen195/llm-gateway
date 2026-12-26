@@ -13,10 +13,10 @@ import pytest
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from app.core.auth import create_key, find_key
 from app.services.log_writer import LogWriter
 from app.services.request_log import AttemptEntry, LogEntry
 from app.services.usage import TokenUsage
+from tests.conftest import create_key, find_key
 
 ReadLogs = Callable[[], list[dict[str, Any]]]
 

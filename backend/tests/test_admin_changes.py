@@ -8,8 +8,7 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 
-from app.core.auth import create_key
-from tests.conftest import Gateway, running_gateway
+from tests.conftest import Gateway, create_key, running_gateway
 from tests.test_request_logging import ask, send
 
 

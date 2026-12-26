@@ -16,7 +16,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.cli import main as cli
-from app.core.auth import create_key, find_key
 from app.providers.base import ChatRequest
 from app.services.budget import (
     BudgetExceededError,
@@ -31,7 +30,7 @@ from app.services.budget import (
 from app.services.log_writer import LogWriter
 from app.services.pricing import PriceCache
 from app.services.usage import TokenUsage
-from tests.conftest import REDIS_URL, Gateway, running_gateway
+from tests.conftest import REDIS_URL, Gateway, create_key, find_key, running_gateway
 from tests.test_log_writer import Database, add, attempt, connect
 
 # The test price list: 1.00 input and 4.00 output per million tokens.

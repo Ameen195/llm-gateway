@@ -12,9 +12,9 @@ from sqlalchemy import text
 from app.admin.evals import Comparison, RunSummary
 from app.admin.overview import Overview, load_overview
 from app.admin.projects import ProjectSettings
-from app.core.auth import create_key, revoke_key
+from app.core.auth import revoke_key
 from sample.make import mock_replies, triage_rules
-from tests.conftest import Gateway
+from tests.conftest import Gateway, create_key
 from tests.test_admin_requests import FRONTEND, gateway, get
 from tests.test_evals import HELLO, add_dataset, add_prompt, allow_evals, api, until
 from tests.test_request_logging import ask, send

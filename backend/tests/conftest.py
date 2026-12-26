@@ -27,10 +27,10 @@ from fastapi import FastAPI
 from openai import AsyncOpenAI
 from pydantic import SecretStr
 from sqlalchemy import Row, make_url, text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.admin.sessions import COOKIE
-from app.core.auth import create_key
+from app.core import auth
 from app.core.config import Settings
 from app.core.login_guard import LoginGuard
 from app.main import create_app
@@ -41,6 +41,11 @@ from tests.servers import FakeProvider, serve
 POSTGRES_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://gateway:gateway@127.0.0.1:5432/gateway"
 )
+# Before any app is made. The defaults are for production, which wants TLS and a signing secret.
+os.environ["ENVIRONMENT"] = "local"
+os.environ.pop("KEY_SIGNING_SECRET", None)
+UNSIGNED = auth.KeySigner(None)
+
 ALEMBIC_INI = Path(__file__).parent.parent / "alembic.ini"
 REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://127.0.0.1:6379/15")
 
@@ -52,6 +57,14 @@ def make_settings(**overrides: Any) -> Settings:
         **overrides,
     }
     return Settings(**values)
+
+
+async def create_key(engine: AsyncEngine, project: str, **options: Any) -> str:
+    return await auth.create_key(engine, project, **{"signer": UNSIGNED, **options})
+
+
+async def find_key(engine: AsyncEngine, key: str) -> auth.AuthenticatedKey | None:
+    return await auth.find_key(engine, key, UNSIGNED)
 
 
 @asynccontextmanager
@@ -337,7 +350,9 @@ async def running_gateway(database_url: str, **overrides: Any) -> AsyncIterator[
         groq = provider.model_copy(update={"quota": quota})
         app = create_app(settings, Catalog(gemini=provider, groq=groq))
         async with serve(app) as url:
-            key = await create_key(app.state.engine, f"project-{uuid.uuid4().hex}")
+            key = await create_key(
+                app.state.engine, f"project-{uuid.uuid4().hex}", signer=app.state.key_signer
+            )
             gateway = Gateway(url, key, app, upstream)
             # Of its own, or the wrong passwords of one test would lock out another one.
             app.state.login_guard = LoginGuard(

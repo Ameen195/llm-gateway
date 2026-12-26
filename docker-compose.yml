@@ -3,6 +3,8 @@
 name: llm-gateway
 
 x-backend-environment: &backend-environment
+  # The default is "production", which insists on TLS and a secret for signing keys.
+  ENVIRONMENT: ${ENVIRONMENT:-local}
   DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-gateway}:${POSTGRES_PASSWORD:-gateway}@postgres:5432/${POSTGRES_DB:-gateway}
   REDIS_URL: redis://redis:6379/0
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -64,6 +66,7 @@ services:
       GROQ_API_KEY:
       # Needs single quotes in .env, because it contains $ signs.
       ADMIN_PASSWORD_HASH:
+      KEY_SIGNING_SECRET:
     # Streams get 5 seconds to finish and request logs 3 more, so 10 would be too tight.
     stop_grace_period: 15s
     ports:

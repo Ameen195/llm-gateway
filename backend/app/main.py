@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from app.api import admin, evals, gateway, health
 from app.api.errors import add_error_handlers
+from app.core.auth import KeySigner
 from app.core.config import Settings
 from app.core.database import create_engine
 from app.core.logging import configure_logging
@@ -83,6 +84,7 @@ def create_app(settings: Settings | None = None, catalog: Catalog | None = None)
     app = FastAPI(title="LLM Gateway", lifespan=lifespan)
     app.state.settings = settings
     app.state.catalog = catalog
+    app.state.key_signer = KeySigner(settings.key_signing_secret)
     app.state.admin_password = AdminPassword(settings.admin_password_hash)
     # The last one added runs first, so even a rejected body gets a request ID and a log line.
     app.add_middleware(NoStoreMiddleware, prefix="/admin")
@@ -90,6 +92,8 @@ def create_app(settings: Settings | None = None, catalog: Catalog | None = None)
     app.add_middleware(RequestContextMiddleware)
     add_error_handlers(app)
     app.include_router(health.router)
+    if not settings.is_production:
+        app.include_router(health.details)
     app.include_router(gateway.router)
     app.include_router(evals.router)
     app.include_router(admin.public)

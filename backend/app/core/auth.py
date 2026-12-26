@@ -3,9 +3,15 @@
 A key is "gw_" plus 256 random bits. Only its SHA-256 hash is stored, so a leaked database
 does not leak usable keys. A slow hash such as bcrypt exists to protect guessable passwords;
 nobody can guess 256 random bits, and a slow hash would delay every request.
+
+In production a key also carries a signature. A made-up key is then refused without asking the
+database, so strangers cannot keep Neon awake with them. Limits for each address would not help
+much, because addresses can be faked.
 """
 
+import base64
 import hashlib
+import hmac
 import math
 import re
 import secrets
@@ -14,7 +20,9 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any
 
+import structlog
 from fastapi import Depends, Request
+from pydantic import SecretStr
 from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -24,7 +32,10 @@ from app.core.errors import ApiError
 from app.models import ApiKey, Project
 from app.services.rate_limit import RateLimiter
 
-_KEY_FORMAT = re.compile(r"gw_[A-Za-z0-9_-]{43}")
+log = structlog.stdlib.get_logger("app.auth")
+
+_UNSIGNED_LENGTH = 46  # "gw_" and 32 random bytes in base64
+_KEY_FORMAT = re.compile(r"gw_[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{22})?")
 _PREFIX_LENGTH = 11  # "gw_" and 8 more characters
 
 
@@ -42,15 +53,54 @@ class AuthenticatedKey:
     evals: bool
 
 
+class KeySigner:
+    """Makes keys, and recognises its own.
+
+    Without a secret, which only works locally, keys have no signature and the database decides.
+    With one, every key without the right signature is refused. That includes all keys from before
+    the secret was set or changed.
+    """
+
+    def __init__(self, secret: SecretStr | None) -> None:
+        self._secret = None if secret is None else secret.get_secret_value().encode()
+
+    def new_key(self) -> str:
+        key = f"gw_{secrets.token_urlsafe(32)}"
+        return key if self._secret is None else key + self._signature(self._secret, key)
+
+    def may_exist(self, key: str) -> bool:
+        if not _KEY_FORMAT.fullmatch(key):
+            return False
+        if self._secret is None:
+            return True
+        unsigned, signature = key[:_UNSIGNED_LENGTH], key[_UNSIGNED_LENGTH:]
+        if hmac.compare_digest(signature, self._signature(self._secret, unsigned)):
+            return True
+        # Explains why every app is refused after the secret was changed.
+        log.warning("gateway_key_has_wrong_signature", prefix=key[:_PREFIX_LENGTH])
+        return False
+
+    @staticmethod
+    def _signature(secret: bytes, unsigned: str) -> str:
+        """128 bits, as 22 characters."""
+        digest = hmac.new(secret, f"gateway-key:{unsigned}".encode(), hashlib.sha256).digest()
+        return base64.urlsafe_b64encode(digest[:16]).decode().rstrip("=")
+
+
 def _hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
 async def create_key(
-    engine: AsyncEngine, project_name: str, *, evals: bool = False, per_minute: int | None = None
+    engine: AsyncEngine,
+    project_name: str,
+    *,
+    signer: KeySigner,
+    evals: bool = False,
+    per_minute: int | None = None,
 ) -> str:
     """Create a key, and its project if needed. This is the only time the key is available."""
-    key = f"gw_{secrets.token_urlsafe(32)}"
+    key = signer.new_key()
     async with engine.begin() as connection:
         await connection.execute(insert(Project).values(name=project_name).on_conflict_do_nothing())
         project_id = await connection.scalar(select(Project.id).where(Project.name == project_name))
@@ -173,8 +223,8 @@ async def _change_cache(engine: AsyncEngine, project_name: str, **settings: Any)
         return result.first() is not None
 
 
-async def find_key(engine: AsyncEngine, key: str) -> AuthenticatedKey | None:
-    if not _KEY_FORMAT.fullmatch(key):
+async def find_key(engine: AsyncEngine, key: str, signer: KeySigner) -> AuthenticatedKey | None:
+    if not signer.may_exist(key):
         return None  # Not one of ours: no need to ask the database.
     return await _load_key(engine, ApiKey.key_hash == _hash(key))
 
@@ -218,7 +268,8 @@ async def require_api_key(request: Request) -> AuthenticatedKey:
     found = None
     if scheme.lower() == "bearer":
         async with database_errors():
-            found = await find_key(request.app.state.engine, key.strip())
+            state = request.app.state
+            found = await find_key(state.engine, key.strip(), state.key_signer)
     if found is None:
         # The same answer for missing, unknown and revoked keys, so it gives nothing away.
         raise ApiError(

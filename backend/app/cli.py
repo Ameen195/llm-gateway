@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.auth import (
+    KeySigner,
     clear_cache,
     create_key,
     revoke_key,
@@ -20,7 +21,7 @@ from app.core.auth import (
     set_rate_limit,
     set_text_storage,
 )
-from app.core.config import Settings
+from app.core.config import DatabaseSettings, Settings
 from app.core.database import create_engine
 from app.core.login_guard import PREFIX as LOGIN_PREFIX
 from app.core.passwords import LONGEST, SHORTEST, env_line, hash_password
@@ -31,7 +32,8 @@ from app.services.pricing import PriceConflictError, load_price_file, sync_price
 
 
 async def _create(engine: AsyncEngine, project: str, evals: bool) -> int:
-    key = await create_key(engine, project, evals=evals)
+    signer = KeySigner(Settings().key_signing_secret)
+    key = await create_key(engine, project, signer=signer, evals=evals)
     print(key)
     print("Copy it now: only its hash is stored, so it cannot be shown again.", file=sys.stderr)
     return 0
@@ -293,7 +295,7 @@ async def main(arguments: list[str]) -> int:
         return _hash_password()
     if options.command == "reset-login-limit":
         return await _reset_login_limit()
-    engine = create_engine(Settings())
+    engine = create_engine(DatabaseSettings())
     try:
         if options.command == "create-key":
             return await _create(engine, options.project, options.evals)

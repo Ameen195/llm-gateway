@@ -4,8 +4,9 @@
 any keep-alive ping must use this one. Pinging /health would wake Neon every time and use up
 its free compute hours.
 
-/health answers "can the app do its work?" by checking Postgres and Redis. It is for people,
-CI and monitoring.
+/health answers "can the app do its work?" by checking Postgres and Redis. It is for people and CI.
+In production it does not exist, or strangers could keep Neon awake with it. There the admin gets
+the same answer from /admin/health, after logging in.
 """
 
 import asyncio
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.core.config import Settings
 
 router = APIRouter(tags=["health"])
+details = APIRouter(tags=["health"])
 log = structlog.stdlib.get_logger("app.health")
 
 CheckResult = Literal["ok", "unavailable"]
@@ -62,7 +64,7 @@ async def livez() -> Liveness:
     return Liveness()
 
 
-@router.get("/health", responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"model": Health}})
+@details.get("/health", responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"model": Health}})
 async def health(request: Request, response: Response) -> Health:
     settings: Settings = request.app.state.settings
     timeout = settings.health_timeout_seconds

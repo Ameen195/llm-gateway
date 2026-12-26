@@ -12,13 +12,13 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.cli import main as cli
-from app.core.auth import clear_cache, create_key, find_key, set_cache
+from app.core.auth import clear_cache, set_cache
 from app.core.redis import RedisLink
 from app.providers.base import ChatRequest
 from app.services import cache
 from app.services.cache import canonical, keyed_hash, may_use_cache
 from app.services.replies import ReplyBuilder, as_chunks, worth_keeping
-from tests.conftest import REDIS_URL, Gateway, running_gateway
+from tests.conftest import REDIS_URL, Gateway, create_key, find_key, running_gateway
 from tests.servers import TOOL_CALL, USAGE, chunk
 
 BOTH = pytest.mark.parametrize("stream", [False, True])

@@ -48,6 +48,7 @@ from app.admin.requests import (
 )
 from app.admin.sessions import COOKIE, LASTS, end_session, find_session, start_session
 from app.admin.shown import Shown
+from app.api.health import Health, health
 from app.api.playground import answer
 from app.api.streaming import until_disconnect
 from app.core.auth import take_request
@@ -178,6 +179,10 @@ async def read_session(ends_at: Annotated[datetime, Depends(require_admin)]) -> 
     return Session(ends_at=ends_at)
 
 
+# /health does not exist in production, because each call wakes Neon.
+router.add_api_route("/health", health, response_model=Health, responses={503: {"model": Health}})
+
+
 def _address(request: Request) -> str:
     """Whose attempts to count together. Behind proxies, the first address is the visitor's.
 
@@ -290,7 +295,8 @@ async def update_project(request: Request, name: str, change: ProjectChange) -> 
 @router.post("/keys", status_code=201)
 async def add_key(request: Request, new: NewKey) -> CreatedKey:
     async with _changes():
-        return CreatedKey(key=await make_key(request.app.state.engine, new))
+        state = request.app.state
+        return CreatedKey(key=await make_key(state.engine, new, state.key_signer))
 
 
 @router.patch("/keys/{prefix}", status_code=204)

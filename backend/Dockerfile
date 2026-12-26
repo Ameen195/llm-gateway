@@ -22,4 +22,6 @@ USER gateway
 EXPOSE 8000
 # Without a limit uvicorn waits for open streams forever, so Docker would kill it before the
 # request logs still in memory were saved.
-CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--timeout-graceful-shutdown", "5"]
+# One process: rate limits without Redis, shared calls and the evaluation worker live in its memory.
+# Uvicorn would otherwise take the number from WEB_CONCURRENCY, which Render sets by itself.
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--timeout-graceful-shutdown", "5"]

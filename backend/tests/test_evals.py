@@ -14,11 +14,11 @@ from sqlalchemy import event, text
 from sqlalchemy.exc import DBAPIError
 
 from app.cli import main as cli
-from app.core.auth import create_key, revoke_key, set_evals
+from app.core.auth import revoke_key, set_evals
 from app.evals import worker as worker_module
 from app.evals.judge import Verdict
 from app.providers.catalog import QuotaConfig
-from tests.conftest import REDIS_URL, Gateway, running_gateway
+from tests.conftest import REDIS_URL, Gateway, create_key, running_gateway
 from tests.test_eval_parts import SLOW_PATTERN, SLOW_TEXT
 from tests.test_request_logging import ask, places_containing, send
 

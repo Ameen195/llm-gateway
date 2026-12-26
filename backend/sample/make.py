@@ -37,7 +37,6 @@ from app.admin.overview import Days, load_overview
 from app.admin.projects import load_projects
 from app.admin.requests import RequestDetail, RequestSummary, load_request
 from app.admin.shown import Shown
-from app.core.auth import create_key
 from app.main import create_app
 from app.providers.base import ChatRequest
 from app.providers.catalog import Catalog, load_catalog
@@ -46,7 +45,7 @@ from app.services.log_writer import TEXT_RETENTION_DAYS
 from gateway import read_cases, read_prompt
 from sample import conversations as said
 from sample.conversations import Conversation
-from tests.conftest import make_settings, migrated_temporary_database
+from tests.conftest import create_key, make_settings, migrated_temporary_database
 from tests.servers import serve
 
 BACKEND = Path(__file__).parent.parent

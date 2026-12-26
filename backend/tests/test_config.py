@@ -33,7 +33,7 @@ def test_missing_url_is_an_error_naming_the_setting(
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("DATABASE_URL", "postgresql://user:hunter2@db/gateway"),
+        ("DATABASE_URL", "mysql://user:hunter2@db/gateway"),
         ("REDIS_URL", "http://:hunter2@cache:6379"),
     ],
 )

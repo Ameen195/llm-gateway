@@ -18,7 +18,6 @@ from sqlalchemy import event, text
 
 from app.admin.sessions import COOKIE
 from app.cli import main as cli
-from app.core.auth import create_key
 from app.core.login_guard import LoginGuard
 from app.core.passwords import AdminPassword, env_line, hash_password
 from app.core.redis import RedisDownError
@@ -28,6 +27,7 @@ from tests.conftest import (
     OWN_PAGE,
     REDIS_URL,
     Gateway,
+    create_key,
     make_settings,
     running_gateway,
 )
@@ -61,7 +61,11 @@ async def try_password(gateway: Gateway, password: str, address: str = "1.1.1.1"
 
 
 def admin_routes(gateway: Gateway) -> list[tuple[str, str]]:
-    """Every method and path under /admin, found in the app itself, so that none is forgotten."""
+    return [route for route in all_routes(gateway) if route[1].startswith("/admin")]
+
+
+def all_routes(gateway: Gateway) -> list[tuple[str, str]]:
+    """Every method and path, found in the app itself, so that none is forgotten."""
 
     def walk(routes: Any) -> Iterator[APIRoute]:
         for route in routes:
@@ -76,7 +80,6 @@ def admin_routes(gateway: Gateway) -> list[tuple[str, str]]:
     return [
         (method, route.path.replace("{request_id}", str(uuid.uuid4())).format_map(Anything()))
         for route in walk(gateway.app.routes)
-        if route.path.startswith("/admin")
         for method in route.methods or ()
     ]
 

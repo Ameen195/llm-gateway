@@ -1,0 +1,34 @@
+# The backend on Render's free plan. In the dashboard: New, Blueprint, then choose this repository.
+# Render asks for every value marked `sync: false`. Never write one into this file.
+services:
+  - type: web
+    name: llm-gateway
+    runtime: docker
+    plan: free
+    region: singapore # Cannot be changed later. Neon and Upstash are there too.
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /livez # Never /health: each call would wake Neon.
+    autoDeployTrigger: "off" # GitHub deploys, after the tests and the migrations. See ci.yml.
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: PORT
+        value: 8000
+      # Neon's direct address, exactly as Neon shows it with "Connection pooling" turned off.
+      - key: DATABASE_URL
+        sync: false
+      # Upstash's address, which starts with rediss://
+      - key: REDIS_URL
+        sync: false
+      # Only the part between the quotes of what `python -m app.cli hash-password` prints.
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      # Keys made only for Render, without billing.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      # Render makes this one itself and keeps it. Changing it stops every gateway key at once.
+      - key: KEY_SIGNING_SECRET
+        generateValue: true
