@@ -332,15 +332,6 @@ def test_the_sample_overview_agrees_with_the_sample_requests() -> None:
         assert found.requests == sum(line.requests for line in found.lines)
         assert found.cost_usd == sum(line.cost_usd for line in found.lines)
 
-        earlier = since - timedelta(days=found.days)
-        then = [r for r in requests if earlier < datetime.fromisoformat(r["started_at"]) <= since]
-        if found.before is None:
-            assert then == []
-            continue
-        assert found.before.requests == len(then)
-        assert found.before.failed == sum(r["status"] == "error" for r in then)
-        assert found.before.cost_usd == sum(Decimal(r["cost_usd"]) for r in then)
-        assert found.before.p95_ms == nearest_rank([r["latency_ms"] for r in then], 95)
         for line in found.lines:
             on_it = [
                 r["latency_ms"]
@@ -350,6 +341,40 @@ def test_the_sample_overview_agrees_with_the_sample_requests() -> None:
             ]
             assert len(on_it) == line.requests
             assert line.p50_ms == nearest_rank(on_it, 50)
+
+        assert found.before is not None
+        if found.days == 30:
+            continue  # Older requests are only counted. The page cannot show them.
+        earlier = since - timedelta(days=found.days)
+        then = [r for r in requests if earlier < datetime.fromisoformat(r["started_at"]) <= since]
+        assert found.before.requests == len(then)
+        assert found.before.failed == sum(r["status"] == "error" for r in then)
+        assert found.before.cost_usd == sum(Decimal(r["cost_usd"]) for r in then)
+        assert found.before.p95_ms == nearest_rank([r["latency_ms"] for r in then], 95)
+
+
+def test_the_sample_is_compared_with_something_similar() -> None:
+    """Ten times as many as the day before would look like a mistake, and so would only good news.
+
+    All of it is simulated all the same, and the page says so.
+    """
+    for period in sample("overview")["periods"]:
+        found = Overview.model_validate(period)
+        assert found.before is not None
+        assert 0.8 < found.requests / found.before.requests < 1.25
+        failed = sum(route.requests for route in found.routes if route.kind == "failed")
+        assert failed / found.requests < 0.1
+        assert found.before.failed / found.before.requests < 0.1
+        assert found.p95_ms is not None
+        changes: list[float] = [
+            found.requests - found.before.requests,
+            failed / found.requests - found.before.failed / found.before.requests,
+            float(found.cost_usd - found.before.cost_usd),
+            float(found.saved_usd - found.before.saved_usd),
+            found.p95_ms - found.before.p95_ms,
+        ]
+        assert any(change > 0 for change in changes)
+        assert any(change < 0 for change in changes)
 
 
 def test_the_sample_projects() -> None:

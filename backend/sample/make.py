@@ -16,7 +16,7 @@ import sys
 import tomllib
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -175,19 +175,41 @@ class FakeProviders:
         yield "data: [DONE]\n\n"
 
 
-def traffic(dice: random.Random) -> list[Sent]:
-    """An ordinary month. More of it is recent, so that a short period is not empty."""
-    numbers = iter(dice.sample(range(1_000, 9_999), 900))
+@dataclass
+class Window:
+    """A stretch of time, and how many of its requests go wrong in which way."""
 
-    def ago() -> float:
-        return dice.choices(
-            [
-                dice.uniform(25 * MINUTE, DAY),
-                dice.uniform(DAY, 7 * DAY),
-                dice.uniform(7 * DAY, 29.5 * DAY),
-            ],
-            [30, 32, 38],
-        )[0]
+    start: float  # seconds before now
+    end: float
+    requests: int
+    retried: int  # the second try works
+    switched: int  # the other provider answers
+    both_failed: int
+    failed: int  # in the app without a fallback
+    silent: int = 0  # the provider never answers
+    left: int = 0  # the app hangs up in the middle
+    # Days before now at which each repeated question is asked again and again.
+    repeats: tuple[float, ...] = ()
+
+
+# Every period that the page can show has one before it that is about as busy. Some things were
+# better then and some were worse, as in an ordinary shop. All of it is made up.
+RECENT = [
+    Window(25 * MINUTE, DAY, 54, 3, 3, 1, 2, repeats=(0.83,)),
+    Window(DAY, 2 * DAY, 56, 3, 2, 2, 4, left=1, repeats=(1.85,)),
+    Window(2 * DAY, 7 * DAY, 92, 6, 5, 1, 2, silent=1, left=2, repeats=(4.5,)),
+    Window(7 * DAY, 14 * DAY, 268, 10, 9, 5, 12, left=3, repeats=(9, 12.5)),
+    Window(14 * DAY, 29.5 * DAY, 250, 14, 9, 3, 6, left=3, repeats=(20, 26)),
+]
+# Only to compare the last 30 days with. Nobody can open these.
+EARLIER = [
+    Window(30.5 * DAY, 59 * DAY, 700, 27, 18, 9, 24, left=5, repeats=(34, 40, 45, 50, 55, 58)),
+]
+
+
+def traffic(dice: random.Random, windows: list[Window]) -> list[Sent]:
+    """What three apps ask. The newsletter is younger than the others."""
+    numbers = iter(dice.sample(range(1_000, 9_999), 900))
 
     def fresh(options: list[Conversation], low: int | None = None, high: int = 90) -> Conversation:
         chosen = dice.choice(options)
@@ -195,35 +217,48 @@ def traffic(dice: random.Random) -> list[Sent]:
         return Conversation(chosen.prompt.format(n=number), chosen.reply.format(n=number))
 
     sent = []
-    for _ in range(120):
-        streamed = dice.random() < 0.6
-        sent.append(Sent("support-chat", LITE, fresh(said.SUPPORT), ago(), stream=streamed))
-    for _ in range(70):
-        model = dice.choice([SMALL, LITE])
-        sent.append(Sent("shop-search", model, fresh(said.SEARCH, 2), ago(), cached=False))
-    for _ in range(30):
-        model = dice.choice([HELIUM, LARGE])
-        sent.append(Sent("newsletter", model, fresh(said.NEWS, 5), ago(), cached=False))
+    for window in windows:
+        share = [12, 7, 3 if window.start < 30 * DAY else 0]
+        here = []
+        for app in dice.choices(["support", "search", "news"], share, k=window.requests):
+            ago = dice.uniform(window.start, window.end)
+            if app == "support":
+                streamed = dice.random() < 0.6
+                here.append(Sent("support-chat", LITE, fresh(said.SUPPORT), ago, stream=streamed))
+            elif app == "search":
+                model = dice.choice([SMALL, LITE])
+                question = fresh(said.SEARCH, 2)
+                here.append(Sent("shop-search", model, question, ago, cached=False))
+            else:
+                model = dice.choice([HELIUM, LARGE])
+                question = fresh(said.NEWS, 5)
+                here.append(Sent("newsletter", model, question, ago, cached=False))
 
-    # Something goes wrong now and then. The numbers are chosen to show each case, nothing more.
-    unlucky = [
-        *[["503"]] * 9,
-        *[["429"]] * 5,
-        *[["500", "503"]] * 7,
-        *[["503", "503", "503", "503"]] * 2,
-        *[["400"]] * 2,
-    ]
-    for request, problems in zip(dice.sample(sent, len(unlucky)), unlucky, strict=True):
-        request.problems = list(problems)
-    waits = [r for r in sent if r.project == "support-chat" and not r.problems and not r.stream]
-    dice.choice(waits).problems = ["silent"]
-    calm = [request for request in sent if request.stream and not request.problems]
-    for request in dice.sample(calm, 4):
-        request.leaves = True
+        def some(times: int, fits: Callable[[Sent], bool], here: list[Sent] = here) -> list[Sent]:
+            return dice.sample(
+                [r for r in here if not r.problems and not r.leaves and fits(r)], times
+            )
+
+        def has_fallback(request: Sent) -> bool:
+            return request.project != "shop-search" and request.model in FALLBACKS
+
+        for request in some(window.silent, lambda r: has_fallback(r) and not r.stream):
+            request.problems = ["silent"]
+        for request in some(window.switched, has_fallback):
+            request.problems = ["500", "503"]
+        for request in some(window.both_failed, has_fallback):
+            request.problems = ["503"] * 4
+        for request in some(window.failed, lambda r: r.project == "shop-search"):
+            request.problems = dice.choice([["500", "503"], ["400"]])
+        for request in some(window.retried, lambda _: True):
+            request.problems = [dice.choice(["503", "503", "429"])]
+        for request in some(window.left, lambda r: r.stream):
+            request.leaves = True
+        sent += here
     return sent
 
 
-def repeats(dice: random.Random) -> list[list[Sent]]:
+def repeats(dice: random.Random, windows: list[Window]) -> list[list[Sent]]:
     """The same questions again and again. The first of each group fills the cache."""
     groups = []
     for project, model, options in (
@@ -231,7 +266,7 @@ def repeats(dice: random.Random) -> list[list[Sent]]:
         ("shop-search", SMALL, said.SEARCH_REPEATED),
     ):
         for question in options:
-            for start in (*(dice.uniform(1.5, 28) * DAY for _ in range(3)), 20 * HOUR):
+            for start in (day * DAY for window in windows for day in window.repeats):
                 times = sorted((dice.uniform(0, 19 * HOUR) for _ in range(5)), reverse=True)
                 groups.append([Sent(project, model, question, start - after) for after in times])
                 groups[-1].insert(0, Sent(project, model, question, start))
@@ -315,18 +350,17 @@ async def make(database_url: str) -> dict[str, Any]:
             sender = Sender(url, keys, fakes)
             limits = httpx.Limits(max_connections=40)
             async with httpx.AsyncClient(timeout=60, limits=limits) as client:
-                groups = repeats(dice)
-                questions = {group[0].said.prompt for group in groups}
+                await _ordinary_days(client, sender, dice, EARLIER)
+                await app.state.log_writer.settled()
+                # That was another month, so it does not count towards this one's budget. And the
+                # cache has forgotten its answers.
+                async with engine.begin() as connection:
+                    await connection.execute(text("DELETE FROM budget_months"))
+                    await connection.execute(
+                        text("UPDATE projects SET cache_secret = md5(random()::text)")
+                    )
                 # Before the outage, which would make the breaker skip a model for the others.
-                await asyncio.gather(
-                    *(sender.send(client, request) for request in traffic(dice)),
-                    *(
-                        sender.send_in_order(
-                            client, [r for group in groups for r in group if r.said.prompt == q]
-                        )
-                        for q in questions
-                    ),
-                )
+                await _ordinary_days(client, sender, dice, RECENT)
                 # Two people ask the same thing at the same moment. One call answers both.
                 both = Conversation("Is the shop open on Sunday?", "Only online, day and night.")
                 await asyncio.gather(
@@ -364,6 +398,28 @@ async def make(database_url: str) -> dict[str, Any]:
             return {"captured_at": now.isoformat(), "files": files}
 
 
+async def _ordinary_days(
+    client: httpx.AsyncClient, sender: Sender, dice: random.Random, windows: list[Window]
+) -> None:
+    groups = repeats(dice, windows)
+    questions = sorted({group[0].said.prompt for group in groups})
+    ordinary = traffic(dice, windows)
+    dice.shuffle(ordinary)
+    # Weeks pass here in seconds, and failures answer sooner than successes. If they came first, it
+    # would look like an outage, and the gateway would stop asking the model.
+    calm = [request for request in ordinary if not request.problems][:100]
+    ordinary = calm + [request for request in ordinary if request not in calm]
+    await asyncio.gather(
+        *(sender.send(client, request) for request in ordinary),
+        *(
+            sender.send_in_order(
+                client, [r for group in groups for r in group if r.said.prompt == question]
+            )
+            for question in questions
+        ),
+    )
+
+
 async def _set_up(engine: AsyncEngine) -> None:
     async with engine.begin() as connection:
         await connection.execute(
@@ -397,7 +453,11 @@ async def _requests(engine: AsyncEngine, sent: dict[str, Sent], now: datetime) -
         )
         rows = (
             await connection.execute(
-                text("SELECT id, request_id FROM request_logs ORDER BY started_at DESC, id DESC")
+                text(
+                    "SELECT id, request_id FROM request_logs WHERE started_at > :since"
+                    " ORDER BY started_at DESC, id DESC"
+                ),
+                {"since": now - timedelta(days=30)},
             )
         ).all()
     requests = [await load_request(engine, row.id) for row in rows]
