@@ -2,7 +2,7 @@
 
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useReady } from "@/lib/browser";
-import { ask, type Live, type Loaded, Problem, SessionContext, SLOW } from "@/lib/live";
+import { ask, type Live, type Loaded, Problem, SessionContext, SLOW, useWaking } from "@/lib/live";
 import { BaseContext } from "@/lib/site";
 import { Header, type PageName } from "./header";
 import { Track } from "./track";
@@ -21,6 +21,7 @@ export function AdminShell({
   const ready = useReady();
   const [loggedOut, setLoggedOut] = useState(false);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const waking = useWaking();
   const session = useMemo(() => ({ onLoggedOut: () => setLoggedOut(true), setLoaded }), []);
 
   const logOut = async () => {
@@ -39,6 +40,14 @@ export function AdminShell({
           {/* The saved page knows nothing yet, so it only says that it is loading. */}
           {!ready ? waiting : loggedOut ? <Login onDone={() => setLoggedOut(false)} /> : children}
         </main>
+        {/* A page without data says this itself. This is for everything after that, such as a click. */}
+        <div aria-live="polite">
+          {waking && (loggedOut || loaded) && (
+            <p className="waking">
+              <strong>The gateway is waking up.</strong> That takes about a minute, and then this goes on by itself.
+            </p>
+          )}
+        </div>
       </SessionContext>
     </BaseContext>
   );

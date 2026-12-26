@@ -1,8 +1,9 @@
 // Serves the finished site on this computer, with the same headers as on Vercel: they are read
 // from vercel.json. `npm start`, then open http://127.0.0.1:3000.
 //
-// Like Vercel later, it also passes /api/admin on to the gateway, so that the browser only ever talks
-// to one address. Only the live pages need that. API_URL says where the gateway is.
+// Like Vercel, it also passes /api/admin on to the gateway, so that the browser only ever talks to one
+// address. The rule is read from vercel.json too, but it goes to the gateway at API_URL, and not to
+// the public one.
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createServer, request as ask } from "node:http";
@@ -22,8 +23,12 @@ const TYPES = {
   ".woff2": "font/woff2",
 };
 
-const { headers } = JSON.parse(await readFile(new URL("../vercel.json", import.meta.url), "utf8"));
+const { headers, rewrites } = JSON.parse(await readFile(new URL("../vercel.json", import.meta.url), "utf8"));
 const everywhere = headers.find((rule) => rule.source === "/(.*)").headers;
+// "/api/admin/:path*" to "https://.../admin/:path*"
+const [rule] = rewrites;
+const FROM = rule.source.replace(":path*", "");
+const TO = new URL(rule.destination).pathname.replace(":path*", "");
 
 async function find(url) {
   const path = normalize(join(OUT, decodeURIComponent(new URL(url, "http://x").pathname)));
@@ -37,16 +42,16 @@ async function find(url) {
 function passOn(request, response) {
   const refuse = () => {
     if (response.headersSent) return response.destroy();
-    const message = "The gateway does not answer.";
-    response.writeHead(502, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    response.end(JSON.stringify({ error: { code: "unreachable", message } }));
+    // About what Vercel says: a text that is not from the gateway.
+    response.writeHead(502, { "Content-Type": "text/plain", "x-vercel-error": "ROUTER_EXTERNAL_TARGET_CONNECTION_ERROR" });
+    response.end("An error occurred with this application.");
   };
   const forwarded = ask(
     {
       hostname: API.hostname,
       port: API.port,
       method: request.method,
-      path: request.url.slice("/api".length),
+      path: TO + request.url.slice(FROM.length),
       headers: {
         ...request.headers,
         host: API.host,
@@ -65,7 +70,7 @@ function passOn(request, response) {
 
 createServer(async (request, response) => {
   // Nothing else of the gateway can be reached this way.
-  if (/^\/api\/admin\//.test(request.url)) return passOn(request, response);
+  if (request.url.startsWith(FROM)) return passOn(request, response);
   const found = await find(request.url).catch(() => null);
   const file = found ?? join(OUT, "404.html");
   for (const { key, value } of everywhere) response.setHeader(key, value);

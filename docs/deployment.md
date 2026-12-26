@@ -2,8 +2,8 @@
 
 [Back to the README](../README.md)
 
-**Not deployed yet.** The plan is Render for the gateway, Neon for Postgres, Upstash for Redis, all in Singapore, and
-Vercel for the dashboard. All four on their free plans.
+The gateway runs on Render, with Neon for Postgres and Upstash for Redis, all in Singapore. The dashboard goes on
+Vercel, which is the next step. All four on their free plans.
 
 `ENVIRONMENT` is `production` unless something else is set, and Docker Compose sets `local`. In production the gateway
 refuses to start without these three:
@@ -37,6 +37,17 @@ first, and remove only in a later deployment.
 
 Once a week, `.github/workflows/live.yml` runs 30 mock cases against the public gateway. It shows that everything still
 works together. It also keeps the Redis database alive, which Upstash deletes after about 30 days without requests.
+
+## How the dashboard reaches the gateway
+
+`frontend/vercel.json` passes `/api/admin/` on to Render, and nothing else. The browser only talks to the dashboard's own
+address, so the login cookie belongs to that address and other sites cannot use it. Vercel's caching is off for these
+answers, because they are private.
+
+**When the gateway sleeps:** Render stops it after 15 minutes without a request, and starting takes about a minute. Until
+then an answer can be a 502 or Render's own page. The dashboard only accepts the gateway's own JSON. For anything else
+it says "The gateway is waking up" and asks again every 3 seconds, for up to 100 seconds. It never sends a change or a
+question to a model twice. After a long break it wakes the gateway with a harmless read first.
 
 ## Ending a login lockout
 

@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
+  "rewrites": [
+    { "source": "/api/admin/:path*", "destination": "https://llm-gateway-ysvb.onrender.com/admin/:path*" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -14,6 +17,10 @@
         { "key": "Referrer-Policy", "value": "same-origin" },
         { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
       ]
+    },
+    {
+      "source": "/api/admin/:path*",
+      "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }]
     }
   ]
 }
