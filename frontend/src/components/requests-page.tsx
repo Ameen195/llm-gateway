@@ -1,12 +1,13 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { follow, useOpened, useQuery } from "@/lib/browser";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { addressWith, follow, go, useOpened, useQuery, useWide } from "@/lib/browser";
 import { type Kind, kindOf, type RequestDetail as Detail } from "@/lib/requests";
 import saved from "@/sample/requests.json";
 import { RequestDetail } from "./request-detail";
 import { filtersOf, FIRST, MORE, RequestList } from "./request-list";
 import { Shell } from "./shell";
+import { Track } from "./track";
 
 // A backend test checks this file against the API's own models.
 const requests = saved.requests as unknown as Detail[];
@@ -18,7 +19,7 @@ export function RequestsPage() {
   const opened = useOpened();
   return (
     <Shell current="Requests">
-      <ListOrDetail list={<SampleList query={query} />}>
+      <ListAndDetail list={<SampleList query={query} />}>
         {(wanted) => {
           const request = requests.find(({ id }) => id === wanted);
           return request ? (
@@ -27,7 +28,7 @@ export function RequestsPage() {
             <NoSuchRequest />
           );
         }}
-      </ListOrDetail>
+      </ListAndDetail>
     </Shell>
   );
 }
@@ -57,38 +58,61 @@ function SampleList({ query }: { query: URLSearchParams }) {
   );
 }
 
-/** One request if the address names one, and otherwise the list. */
-export function ListOrDetail({
-  list,
-  children,
-}: {
-  list: ReactNode;
-  children: (wanted: string) => ReactNode;
-}) {
-  const wanted = useQuery().get("request");
-  // Back in the list, go on from the row that was open.
+/**
+ * The list, and one request if the address names one. On a wide screen it opens in a panel next to
+ * the list, and otherwise in its place. The list is never taken away, only hidden, so closing the
+ * request shows the same rows at the same place, without asking again.
+ */
+export function ListAndDetail({ list, children }: { list: ReactNode; children: (wanted: string) => ReactNode }) {
+  const query = useQuery();
+  const wide = useWide();
+  const wanted = query.get("request");
   const last = useRef<string | null>(null);
+  const place = useRef(0);
+
+  // Where the list was, for a phone, where the request takes its place.
   useEffect(() => {
+    if (wanted !== null) return;
+    const note = () => (place.current = window.scrollY);
+    window.addEventListener("scroll", note, { passive: true });
+    return () => window.removeEventListener("scroll", note);
+  }, [wanted]);
+
+  useLayoutEffect(() => {
     if (wanted === null && last.current !== null) {
-      document.getElementById(`request-${last.current}`)?.focus();
+      if (!wide) window.scrollTo(0, place.current);
+      const row = document.getElementById(`request-${last.current}`);
+      row?.focus({ preventScroll: true });
+      // Only if it was opened by its address, and never seen in the list.
+      row?.scrollIntoView({ block: "nearest" });
     }
     last.current = wanted;
-  }, [wanted]);
-  // The list stays, only hidden. So going back shows the same rows at once, without asking again.
+  }, [wanted, wide]);
+
+  useEffect(() => {
+    if (wanted === null) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) go(addressWith(query, { request: null }));
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  });
+
   return (
-    <>
-      <div hidden={wanted !== null}>{list}</div>
-      {wanted !== null && children(wanted)}
-    </>
+    <div className={wanted === null ? "page page-top" : "page page-top with-panel"}>
+      <div className="behind-panel">{list}</div>
+      {wanted !== null && <div className="panel">{children(wanted)}</div>}
+    </div>
   );
 }
 
 export function NoSuchRequest() {
   return (
-    <div className="page py-16">
+    <div className="state">
+      <Track end="broken" />
       <h1 className="title">There is no such request</h1>
-      <p className="mt-4">
-        The link may be old: requests are deleted after 90 days.{" "}
+      <p className="statement">The link may be old: requests are deleted after 90 days.</p>
+      <p className="state-actions">
         <a href="?" onClick={follow}>
           Show all requests
         </a>

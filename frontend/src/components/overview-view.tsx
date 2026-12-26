@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { addressWith, go, useQuery, useReady } from "@/lib/browser";
 import { count, exactMoney } from "@/lib/format";
 import { networkOf, type Overview } from "@/lib/overview";
+import { providerOf } from "@/lib/requests";
 import { useBase } from "@/lib/site";
 import { Activity } from "./activity";
 import { KeyFigures } from "./key-figures";
@@ -95,25 +96,29 @@ export function OverviewView({ overview }: { overview: Overview }) {
   );
 }
 
-/** What the numbers below do not say: how often the gateway had to help. */
+/** What the numbers below do not say: how often the gateway had to help, and whether it did. */
 function Summary({ overview }: { overview: Overview }) {
-  const { requests, projects, routes, unknown_costs } = overview;
+  const { routes, unknown_costs } = overview;
   const helped = (kind: string) => routes.reduce((sum, route) => sum + (route.kind === kind ? route.requests : 0), 0);
   const [another, again] = [helped("fallback"), helped("retry")];
-  const parts = [
+  const ways = [
     another > 0 && `${count(another)} by switching to another model`,
     again > 0 && `${count(again)} by trying again`,
   ].filter(Boolean);
+  // They switched as well, which is why the map counts more of them than were rescued.
+  const lost = routes.filter(({ asked, ended_at, kind }) => kind === "failed" && asked !== ended_at);
+  const more = lost.reduce((sum, { requests }) => sum + requests, 0);
+  const second = new Set(lost.map(({ ended_at }) => ended_at)).size === 1 ? providerOf(`${lost[0]!.ended_at}/`) : "the second one";
   return (
     <p className="statement">
-      {projects.length} {projects.length === 1 ? "app" : "apps"} sent{" "}
-      <strong>
-        {count(requests)} {requests === 1 ? "request" : "requests"}
-      </strong>
-      .{" "}
-      {parts.length > 0
-        ? `The gateway rescued ${count(another + again)} of them: ${parts.join(", and ")}.`
-        : "None of them needed a second try or another model."}
+      {ways.length > 0 ? (
+        <>
+          The gateway rescued <strong>{count(another + again)}</strong> that would have failed: {ways.join(", and ")}.
+        </>
+      ) : (
+        "None was rescued by a second try or another model."
+      )}
+      {more > 0 && ` ${count(more)} more switched, but ${second} failed as well.`}
       {unknown_costs > 0 && ` ${count(unknown_costs)} have an unknown price and are not in the cost.`}
     </p>
   );

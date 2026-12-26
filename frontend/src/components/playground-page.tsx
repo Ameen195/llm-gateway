@@ -9,6 +9,7 @@ import saved from "@/sample/playground.json";
 import { Mark, Try } from "./request-detail";
 import { SmallRoute, Stop } from "./route";
 import { Shell } from "./shell";
+import { Track } from "./track";
 
 interface Side {
   model: Model;
@@ -54,13 +55,14 @@ export function PlaygroundPage() {
 
   return (
     <Shell current="Playground">
-      <div className="page page-top pb-20">
+      <div className="page page-top pb-16">
         <h1 className="title">Playground</h1>
         <p className="statement">
           Send one message to two models and watch how the gateway deals with them.{" "}
           <strong>Simulated in your browser:</strong> nothing you write is sent anywhere.
         </p>
 
+        <div className="workbench">
         <form
           className="ask"
           onSubmit={(event) => {
@@ -77,7 +79,7 @@ export function PlaygroundPage() {
             disabled={!ready}
             onChange={(event) => setQuestion(event.target.value)}
           />
-          <div className="sides">
+          <div className="pick">
             {sides.map((side, index) => (
               <SidePicker key={index} index={index} side={side} ready={ready} change={(c) => change(index, c)} />
             ))}
@@ -97,6 +99,7 @@ export function PlaygroundPage() {
           {runs.map((run, index) => (
             <Result key={index} index={index} run={run} />
           ))}
+        </div>
         </div>
       </div>
     </Shell>
@@ -161,6 +164,7 @@ function Result({ index, run }: { index: number; run: Run | null }) {
   if (run === null) {
     return (
       <section aria-label={title} className="result result-empty">
+        <Track end="waiting" />
         <p className="text-muted">The {title.toLowerCase()} appears here.</p>
       </section>
     );
@@ -174,7 +178,7 @@ function Result({ index, run }: { index: number; run: Run | null }) {
       <p className="text-muted">
         {result ? `${duration(result.latency_ms)} in total` : asking ? "Waiting for the answer" : "Pausing before the next try"}
       </p>
-      {result && <SmallRoute request={result} drawn lineFor={lineFor} />}
+      {result && <SmallRoute request={result} lineFor={lineFor} />}
       <ol className="steps">
         <li className={`step step-${lineFor(attempts[0]?.model ?? asking ?? "")}`}>
           <Mark>

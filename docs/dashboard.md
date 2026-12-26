@@ -17,17 +17,19 @@ sees the same pages with live data at `/admin`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="overview-dark.png">
-  <img alt="The dashboard's Overview: 93 requests drawn as lines to Gemini, Groq and the cache, with 5 that switched from Gemini to Groq. Sample data." src="overview-light.png">
+  <img alt="The dashboard's Overview: the key numbers compared with the day before, and 90 requests drawn as lines to Gemini, Groq and the cache, with 5 that switched from Gemini to Groq. Sample data." src="overview-light.png">
 </picture>
 
 - **Overview** (above): where the requests went, what they cost, how long they took and which app
   sent them. Each key number is compared with the period before. Choosing a line of the map shows it alone, with its
   requests, cost and time. Every underlined number on the map opens exactly those requests. A switch between two models of one provider is no
   change of line, so it is written below the map.
-- **Requests:** every request, with each try, wait and cost.
+- **Requests:** every request, with each try, wait and cost. On a wide screen one opens next to the list. Escape closes
+  it. The filters are in the address, so a view can be sent to someone.
 - **Evaluations:** a bad prompt being caught by comparing it with the old one, message by message. The admin can
   pick any two runs of the same test messages.
-- **Settings:** projects with their budgets, fallbacks and keys. The admin can change them.
+- **Settings:** projects with their budgets, fallbacks and keys. The admin can change them, and find one by its name if
+  there are many.
 - **Playground:** one message to two models. For visitors it runs a copy of the mock in the browser, and nothing is
   sent. The admin can [ask real models](#playground-with-real-models).
 
@@ -35,7 +37,7 @@ A fallback, in the sample data:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="fallback-dark.png">
-  <img alt="One request: Gemini failed twice, so the route changes to Groq's line, which answered. Each try has its time and cost." src="fallback-light.png">
+  <img alt="The list of requests, and one of them open next to it: Gemini failed twice, so the route changes to Groq's line, which answered. Each try has its time and cost." src="fallback-light.png">
 </picture>
 
 A prompt change that lost a rule, and was blocked:

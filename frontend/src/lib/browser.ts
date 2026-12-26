@@ -42,10 +42,26 @@ export function go(address: string, { replace = false } = {}): void {
 }
 
 /** For links that stay on this page. Opening one in a new tab still works as usual. */
-export function follow(event: MouseEvent<HTMLAnchorElement>): void {
+export function follow(event: MouseEvent<HTMLAnchorElement>, options?: { replace: boolean }): void {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
   event.preventDefault();
-  go(event.currentTarget.search || window.location.pathname);
+  go(event.currentTarget.search || window.location.pathname, options);
+}
+
+// The same width as in pages.css, where the panel moves next to the list.
+const WIDE = "(min-width: 80rem)";
+
+/** Whether there is room for two things next to each other. The saved page does not know. */
+export function useWide(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const media = window.matchMedia(WIDE);
+      media.addEventListener("change", changed);
+      return () => media.removeEventListener("change", changed);
+    },
+    () => window.matchMedia(WIDE).matches,
+    () => false,
+  );
 }
 
 const opened = typeof window === "undefined" ? 0 : Date.now();

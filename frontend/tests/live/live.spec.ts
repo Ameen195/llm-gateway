@@ -83,7 +83,7 @@ test("Overview adds up what the apps sent, and leads to it", async ({ page }) =>
   for (const model of ["mock/echo", "mock/error"]) expect(await send(model)).toBe(200);
   await logged(name, 2);
   await logIn(page);
-  const total = Number((await page.locator(".statement strong").first().innerText()).replace(/\D/g, ""));
+  const total = Number((await page.locator(".figures dd").first().innerText()).replace(/\D/g, ""));
   expect(total).toBeGreaterThanOrEqual(2);
   expect(await clashesIn(page.locator(".network:visible"))).toEqual([]);
   expect(await crossedLabelsIn(page.locator(".network:visible"))).toEqual([]);

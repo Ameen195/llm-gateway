@@ -16,7 +16,7 @@ export function EvaluationsPage() {
     <Shell current="Evaluations">
       <ComparisonView comparison={comparison} asOf={asOf} refused />
       <Judge />
-      <section className="page pb-20 pt-14" aria-labelledby="runs-title">
+      <section className="page pb-16 pt-10" aria-labelledby="runs-title">
         <h2 id="runs-title" className="heading">
           All runs
         </h2>

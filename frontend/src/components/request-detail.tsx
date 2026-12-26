@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { addressWith, go } from "@/lib/browser";
+import { addressWith, go, useWide } from "@/lib/browser";
 import { ago, clock, count, duration, money } from "@/lib/format";
 import {
   type Attempt,
@@ -27,54 +27,49 @@ export function RequestDetail({
   query: URLSearchParams;
 }) {
   const article = useRef<HTMLElement>(null);
+  const wide = useWide();
   // The page has changed without loading, so say so to anyone who cannot see it.
   useEffect(() => {
-    window.scrollTo(0, 0);
+    if (wide) article.current?.closest(".panel")?.scrollTo(0, 0);
+    else window.scrollTo(0, 0);
     article.current?.focus({ preventScroll: true });
-  }, [request.id]);
+  }, [request.id, wide]);
 
   const back = addressWith(query, { request: null });
   return (
-    <article ref={article} tabIndex={-1} aria-labelledby="story" className="pb-20 outline-none">
-      <div className="page pt-8">
-        <a
-          className="back"
-          href={back}
-          onClick={(event) => {
-            event.preventDefault();
-            go(back);
-          }}
-        >
-          All requests
-        </a>
-        <h1 id="story" className="title mt-4 max-w-[24ch]">
-          {storyOf(request)}
-        </h1>
-        <p className="mt-3 text-muted">
-          {ago(asOf - Date.parse(request.started_at))}
-          {opened !== null && `, on ${clock(visitorsTime(request.started_at, asOf, opened))}`}
-        </p>
+    <article ref={article} tabIndex={-1} aria-labelledby="story" className="detail">
+      <a
+        className="back"
+        href={back}
+        onClick={(event) => {
+          event.preventDefault();
+          go(back);
+        }}
+      >
+        <span className="back-narrow">All requests</span>
+        <span className="back-wide">
+          Close<span className="sr-only">, back to all requests</span>
+        </span>
+      </a>
+      <h1 id="story" className="title">
+        {storyOf(request)}
+      </h1>
+      <p className="mt-1 text-muted">
+        {ago(asOf - Date.parse(request.started_at))}
+        {opened !== null && `, on ${clock(visitorsTime(request.started_at, asOf, opened))}`}
+      </p>
+
+      <div className="detail-map">
+        <RouteMap request={request} />
+        {request.attempts.length > 0 && (
+          <p className="map-scale">A longer line took longer, but short ones are stretched to fit their labels.</p>
+        )}
       </div>
 
-      <div className="map-band">
-        <div className="page">
-          <RouteMap request={request} />
-          {request.attempts.length > 0 && (
-            <p className="map-scale">
-              A longer line took longer. It is not exactly to scale: short ones are stretched to fit their labels.
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div className="page grid gap-x-16 gap-y-12 pt-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
-        <div>
-          <h2 className="heading">Step by step</h2>
-          <Steps request={request} />
-          <Texts request={request} />
-        </div>
-        <Facts request={request} />
-      </div>
+      <h2 className="heading">Step by step</h2>
+      <Steps request={request} />
+      <Texts request={request} />
+      <Facts request={request} />
     </article>
   );
 }
@@ -176,7 +171,7 @@ export function Mark({ children }: { children: ReactNode }) {
 function Texts({ request }: { request: Detail }) {
   if (request.text === null) {
     return (
-      <p className="mt-12 max-w-[60ch] text-muted">
+      <p className="mt-6 max-w-[60ch] text-muted">
         {request.saves_text
           ? "The question and answer are gone: saved text is deleted after 7 days."
           : `The question and answer were not saved. That is the default, and ${request.project} has not changed it.`}
@@ -185,11 +180,11 @@ function Texts({ request }: { request: Detail }) {
   }
   return (
     <>
-      <h2 className="heading mt-12">Question</h2>
+      <h2 className="heading mt-8">Question</h2>
       <pre className="text" data-testid="prompt" tabIndex={0} aria-label="Question">
         {request.text.prompt}
       </pre>
-      <h2 className="heading mt-10">Answer</h2>
+      <h2 className="heading mt-6">Answer</h2>
       {request.text.reply ? (
         <pre className="text text-answer" data-testid="reply" tabIndex={0} aria-label="Answer">
           {request.text.reply}
@@ -219,7 +214,7 @@ function Facts({ request }: { request: Detail }) {
     ["Request ID", request.request_id],
   ];
   return (
-    <aside aria-labelledby="facts-title">
+    <section className="mt-8" aria-labelledby="facts-title">
       <h2 id="facts-title" className="heading">
         Details
       </h2>
@@ -236,6 +231,6 @@ function Facts({ request }: { request: Detail }) {
           The provider did not report every token, so these are estimates.
         </p>
       )}
-    </aside>
+    </section>
   );
 }

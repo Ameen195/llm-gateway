@@ -8,6 +8,8 @@ import { modelName, providerOf } from "@/lib/requests";
 import { AdminShell, WhenLoaded } from "./admin-shell";
 import { Steps } from "./request-detail";
 import { SmallRoute } from "./route";
+import { Track } from "./track";
+import { PlaygroundWaiting } from "./waiting";
 
 type State = components["schemas"]["PlaygroundState"];
 type Model = components["schemas"]["PlaygroundModel"];
@@ -22,7 +24,7 @@ interface Asked {
 
 export function LivePlayground() {
   return (
-    <AdminShell current="Playground">
+    <AdminShell current="Playground" waiting={<PlaygroundWaiting />}>
       <PlaygroundNow />
     </AdminShell>
   );
@@ -30,7 +32,7 @@ export function LivePlayground() {
 
 function PlaygroundNow() {
   const live = useLive<State>("/playground");
-  return <WhenLoaded live={live}>{(state) => <Playground state={state} onSpent={live.refresh} />}</WhenLoaded>;
+  return <WhenLoaded live={live} waiting={<PlaygroundWaiting />}>{(state) => <Playground state={state} onSpent={live.refresh} />}</WhenLoaded>;
 }
 
 /** Two providers if there are two, because comparing them is what this page is for. */
@@ -67,7 +69,7 @@ function Playground({ state, onSpent }: { state: State; onSpent: () => void }) {
   };
 
   return (
-    <div className="page page-top pb-20">
+    <div className="page page-top pb-16">
       <h1 className="title">Playground</h1>
       <p className="statement">
         Send one message to two models and compare their answers.{" "}
@@ -76,6 +78,7 @@ function Playground({ state, onSpent }: { state: State; onSpent: () => void }) {
           : "These are real calls, and they cost money on a paid plan."}
       </p>
 
+      <div className="workbench">
       <form className="ask" onSubmit={send}>
         <label htmlFor="question">Your message</label>
         <textarea
@@ -86,7 +89,7 @@ function Playground({ state, onSpent }: { state: State; onSpent: () => void }) {
           value={message}
           onChange={(event) => setMessage(event.target.value)}
         />
-        <div className="sides">
+        <div className="pick">
           {sides.map((model, index) => (
             <Picker
               key={index}
@@ -105,7 +108,7 @@ function Playground({ state, onSpent }: { state: State; onSpent: () => void }) {
           <button type="submit" className="button" aria-disabled={busy}>
             {busy ? "Waiting for the answers" : receivers.length > 0 ? `Send to ${receivers.join(" and ")}` : "Send to both"}
           </button>
-          <p className="mt-3 max-w-[65ch] text-muted">
+          <p className="mt-2 text-sm text-muted">
             {money(state.spent_usd)} of {money(state.monthly_budget_usd)} spent this month. An answer stops after{" "}
             {count(state.longest_reply_tokens)} tokens, and a model&rsquo;s thinking counts as part of it. A model that
             fails is asked once more.
@@ -113,18 +116,24 @@ function Playground({ state, onSpent }: { state: State; onSpent: () => void }) {
         </div>
       </form>
 
-      {asked.length > 0 && (
-        <div className="sides results">
-          {asked.map((one, index) => (
-            <Result
-              key={index}
-              title={index === 0 ? "First answer" : "Second answer"}
-              asked={one}
-              longest={state.longest_reply_tokens}
-            />
-          ))}
-        </div>
-      )}
+      <div className="sides results">
+        {asked.length > 0
+          ? asked.map((one, index) => (
+              <Result
+                key={index}
+                title={index === 0 ? "First answer" : "Second answer"}
+                asked={one}
+                longest={state.longest_reply_tokens}
+              />
+            ))
+          : ["first", "second"].map((which) => (
+              <div key={which} className="result">
+                <Track end="waiting" />
+                <p className="text-muted">The {which} answer appears here.</p>
+              </div>
+            ))}
+      </div>
+      </div>
     </div>
   );
 }
@@ -261,7 +270,7 @@ function Result({ title, asked: { model, reply, problem }, longest }: { title: s
       )}
       {request && (
         <>
-          <SmallRoute request={request} drawn />
+          <SmallRoute request={request} />
           <Steps request={request} />
           <p className="mt-4">
             <a href={`/admin/requests?days=1&request=${request.id}`}>Open it in Requests</a>

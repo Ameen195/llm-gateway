@@ -22,10 +22,12 @@ export function SettingsPage() {
           changing anything needs the <a href="/admin/settings">admin login</a>.
         </p>
       </div>
-      <div className="page pb-20 pt-6">
-        {projects.map((project) => (
-          <ProjectSection key={project.name} project={project} asOf={asOf} />
-        ))}
+      <div className="page pb-16">
+        <div className="projects">
+          {projects.map((project) => (
+            <ProjectSection key={project.name} project={project} asOf={asOf} />
+          ))}
+        </div>
       </div>
     </Shell>
   );
@@ -50,28 +52,19 @@ export function ProjectSection({ project, asOf, edit }: { project: Project; asOf
         <h2 id={id}>{project.name}</h2>
         <p className="text-muted">Created {ago(asOf - Date.parse(project.created_at))}</p>
         {project.playground && (
-          <p className="mt-2">
+          <p className="mt-1">
             For your own questions in the <a href="/admin/playground">Playground</a>. No app can use it.
           </p>
         )}
-        <ul>
-          <li>
-            {hours === null
-              ? "Does not reuse answers"
-              : `Reuses answers for ${hours} ${hours === 1 ? "hour" : "hours"}`}
-            {edit?.cache}
-          </li>
-          <li>
-            {project.saves_text ? "Saves questions and answers for 7 days" : "Does not save questions or answers"}
-            {edit?.text}
-          </li>
-        </ul>
       </div>
-      <div className="project-settings">
+
+      <div>
         <h3>Budget</h3>
         <Budget project={project} />
         {edit?.budget}
+      </div>
 
+      <div>
         <h3>If a model fails</h3>
         {project.playground ? (
           <p className="text-muted">No other one is asked, so your text goes only to the provider that you pick.</p>
@@ -97,7 +90,25 @@ export function ProjectSection({ project, asOf, edit }: { project: Project; asOf
           </ul>
         )}
         {edit?.fallbacks}
+      </div>
 
+      <div>
+        <h3>What it keeps</h3>
+        <ul className="keeps">
+          <li>
+            {hours === null
+              ? "Does not reuse answers"
+              : `Reuses answers for ${hours} ${hours === 1 ? "hour" : "hours"}`}
+            {edit?.cache}
+          </li>
+          <li>
+            {project.saves_text ? "Saves questions and answers for 7 days" : "Does not save questions or answers"}
+            {edit?.text}
+          </li>
+        </ul>
+      </div>
+
+      <div className="project-keys">
         <h3>Keys</h3>
         {project.playground ? (
           <p className="text-muted">None. Only the admin login opens it.</p>

@@ -403,7 +403,13 @@ export function layOut(network: Network, apps: number, down: boolean): MapLayout
     ...labels.map(({ y }) => y),
     ...marks.map(({ y, width = 0 }) => y + (down ? 10 : width / 2 + 7)),
   );
-  const digits = Math.max(...labels.map(({ number = "" }) => number.length));
-  const width = down ? Math.max(354, (lanes.length > 0 ? middleOf(lanes.length - 1) : 0) + 72) : Math.max(1000, end + 32 + digits * 15);
+  // Text has no size before it is drawn, so its width is estimated, a little too large.
+  const farRight = Math.max(
+    ...labels.map(({ x, text, anchor, look, number = "" }) => {
+      const wide = Math.max(text.length * (look === "note" ? 8.6 : look === "name" ? 10 : 14.5), number.length * 15);
+      return x + (anchor === "start" ? wide : anchor === "middle" ? wide / 2 : 0);
+    }),
+  );
+  const width = Math.max(down ? 354 : 1000, Math.ceil(farRight + 4));
   return { down, size: [width, Math.ceil(lowest + 10)], strands, labels, marks, ways };
 }

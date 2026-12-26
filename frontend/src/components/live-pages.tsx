@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { addressWith, go, useQuery } from "@/lib/browser";
+import { addressWith, go, useQuery, useWide } from "@/lib/browser";
 import type { components } from "@/lib/api-types";
 import type { Comparison, RunSummary } from "@/lib/evals";
 import { ago } from "@/lib/format";
@@ -15,8 +15,10 @@ import { daysOf, OverviewView } from "./overview-view";
 import { OverviewWaiting } from "./overview-waiting";
 import { RequestDetail } from "./request-detail";
 import { filtersOf, FIRST, MORE, RequestList } from "./request-list";
-import { ListOrDetail, NoSuchRequest } from "./requests-page";
+import { ListAndDetail, NoSuchRequest } from "./requests-page";
 import { SettingsEditor } from "./settings-editor";
+import { Track } from "./track";
+import { Alone, ComparisonWaiting, EvaluationsWaiting, PanelWaiting, RequestsWaiting, SettingsWaiting } from "./waiting";
 
 type RequestPage = components["schemas"]["RequestPage"];
 type ProjectSettings = components["schemas"]["ProjectSettings"];
@@ -45,10 +47,10 @@ function OverviewNow() {
 export function LiveRequests() {
   const query = useQuery();
   return (
-    <AdminShell current="Requests">
-      <ListOrDetail list={<ListNow query={query} />}>
+    <AdminShell current="Requests" waiting={<Alone><RequestsWaiting /></Alone>}>
+      <ListAndDetail list={<ListNow query={query} />}>
         {(wanted) => <DetailNow key={wanted} id={wanted} query={query} />}
-      </ListOrDetail>
+      </ListAndDetail>
     </AdminShell>
   );
 }
@@ -62,13 +64,14 @@ function ListNow({ query }: { query: URLSearchParams }) {
     wanted.set("asked", way.from);
     wanted.set("ended_at", way.to);
   }
-  // Hidden while one request is open. If that is how the page was opened, it is not loaded yet.
-  const shown = query.get("request") === null;
+  // Hidden on a phone while one request is open. If the page was opened like that, it waits.
+  const wide = useWide();
+  const shown = wide || query.get("request") === null;
   const [needed, setNeeded] = useState(shown);
   if (shown && !needed) setNeeded(true);
   const live = useLive<RequestPage>(needed ? `/requests?${wanted}&limit=${FIRST}` : null, shown);
   return (
-    <WhenLoaded live={live}>
+    <WhenLoaded live={live} waiting={<RequestsWaiting />}>
       {/* A new first page starts over, so the older rows that were added to the last one go. */}
       {(page, at) => <Rows key={at} first={page} at={at} query={query} wanted={wanted} />}
     </WhenLoaded>
@@ -107,7 +110,7 @@ function Rows({
     <>
       <RequestList page={page} asOf={at} query={query} busy={busy} onMore={more} />
       {problem && (
-        <p className="page problem pb-10" role="alert">
+        <p className="problem pb-10" role="alert">
           {problem}
         </p>
       )}
@@ -119,7 +122,7 @@ function DetailNow({ id, query }: { id: string; query: URLSearchParams }) {
   const live = useLive<Detail>(`/requests/${encodeURIComponent(id)}`);
   if (live.problem && live.problem.code !== "unreachable") return <NoSuchRequest />;
   return (
-    <WhenLoaded live={live}>
+    <WhenLoaded live={live} waiting={<PanelWaiting />}>
       {(request, at) => <RequestDetail request={request} asOf={at} opened={at} query={query} />}
     </WhenLoaded>
   );
@@ -129,7 +132,7 @@ function DetailNow({ id, query }: { id: string; query: URLSearchParams }) {
 
 export function LiveEvaluations() {
   return (
-    <AdminShell current="Evaluations">
+    <AdminShell current="Evaluations" waiting={<EvaluationsWaiting />}>
       <EvaluationsNow />
     </AdminShell>
   );
@@ -138,7 +141,7 @@ export function LiveEvaluations() {
 function EvaluationsNow() {
   const live = useLive<RunSummary[]>("/evals/runs");
   useWhileRunning(live);
-  return <WhenLoaded live={live}>{(runs, at) => <Compare runs={runs} at={at} />}</WhenLoaded>;
+  return <WhenLoaded live={live} waiting={<EvaluationsWaiting />}>{(runs, at) => <Compare runs={runs} at={at} />}</WhenLoaded>;
 }
 
 /**
@@ -224,7 +227,8 @@ function Compare({ runs, at }: { runs: RunSummary[]; at: number }) {
           <Compared old={old.id} now={now.id} />
         </>
       ) : (
-        <div className="page page-top">
+        <div className="page state">
+          <Track end="waiting" />
           <h1 className="title">Evaluations</h1>
           <p className="statement">
             {runs.length === 0
@@ -233,7 +237,7 @@ function Compare({ runs, at }: { runs: RunSummary[]; at: number }) {
           </p>
         </div>
       )}
-      <section className="page pb-20 pt-14" aria-labelledby="runs-title">
+      <section className="page pb-16 pt-10" aria-labelledby="runs-title">
         <h2 id="runs-title" className="heading">
           All runs
         </h2>
@@ -276,7 +280,7 @@ function Compared({ old, now }: { old: string; now: string }) {
       </p>
     );
   }
-  if (!found.comparison) return <p className="page page-top text-muted">Loading the comparison</p>;
+  if (!found.comparison) return <ComparisonWaiting />;
   return (
     <div className={found.for === wanted ? undefined : "loading-again"}>
       <ComparisonView comparison={found.comparison} asOf={opened} />
@@ -288,7 +292,7 @@ function Compared({ old, now }: { old: string; now: string }) {
 
 export function LiveSettings() {
   return (
-    <AdminShell current="Settings">
+    <AdminShell current="Settings" waiting={<SettingsWaiting />}>
       <SettingsNow />
     </AdminShell>
   );
@@ -297,7 +301,7 @@ export function LiveSettings() {
 function SettingsNow() {
   const live = useLive<ProjectSettings[]>("/projects");
   return (
-    <WhenLoaded live={live}>
+    <WhenLoaded live={live} waiting={<SettingsWaiting />}>
       {(projects, at) => <SettingsEditor projects={projects} asOf={at} onChanged={live.refresh} />}
     </WhenLoaded>
   );

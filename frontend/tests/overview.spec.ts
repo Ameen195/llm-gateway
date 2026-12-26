@@ -26,7 +26,7 @@ function overviewOf(routes: Route[]): Overview {
 async function open(page: Page, overview: Overview) {
   await page.route("**/api/admin/overview*", (route) => route.fulfill({ json: overview }));
   await page.goto("/admin");
-  await expect(page.locator(".network:visible")).toBeVisible();
+  await expect(page.locator(".network:visible text").first()).toBeVisible(); // The numbers, not the grey map.
 }
 
 // --- The first screen ----------------------------------------------------------------------------
@@ -57,21 +57,48 @@ test("only the introduction has large words", async ({ page }) => {
 // --- The key numbers -----------------------------------------------------------------------------
 
 test("each key number is compared with the period before", async ({ page }) => {
-  await page.goto("/");
   const figure = (name: string) => page.locator(".figures dl > div").filter({ has: page.getByText(name, { exact: true }) });
-  await expect(figure("Requests")).toHaveText("Requests93up from 11");
-  await expect(figure("Failed")).toHaveText("Failed4.3%up from 0%");
-  await expect(figure("Cost")).toHaveText("Cost$0.013003up from $0.003095");
-  await expect(figure("Saved by the cache")).toHaveText("Saved by the cache$0.006387up from $0");
-  await expect(figure("95% took at most")).toHaveText("95% took at most2.29 sup from 1.93 s");
-  await expect(page.getByText("Compared with the 24 hours before")).toBeVisible();
+  const words = (now: number, was: number, text: string) => `${now > was ? "up" : "down"} from ${text}`;
+  for (const { days, requests, routes, cost_usd, saved_usd, p95_ms, before } of periods) {
+    await page.goto(`/?days=${days}`);
+    const failed = routes.reduce((sum, route) => sum + (route.kind === "failed" ? route.requests : 0), 0) / requests;
+    const was = before!.failed / before!.requests;
+    await expect(figure("Requests")).toHaveText(`Requests${requests}${words(requests, before!.requests, String(before!.requests))}`);
+    await expect(figure("Failed")).toHaveText(`Failed${(failed * 100).toFixed(1)}%${words(failed, was, `${(was * 100).toFixed(1)}%`)}`);
+    await expect(figure("Cost")).toHaveText(
+      `Cost$${Number(cost_usd).toFixed(6)}${words(Number(cost_usd), Number(before!.cost_usd), `$${Number(before!.cost_usd).toFixed(6)}`)}`,
+    );
+    await expect(figure("Saved by the cache")).toContainText(words(Number(saved_usd), Number(before!.saved_usd), `$${Number(before!.saved_usd).toFixed(6)}`));
+    await expect(figure("95% took at most")).toContainText(words(p95_ms!, before!.p95_ms, `${(before!.p95_ms / 1000).toFixed(2)} s`));
+    await expect(page.getByText(days === 1 ? "Compared with the 24 hours before" : `Compared with the ${days} days before`)).toBeVisible();
+  }
+});
 
-  // Before the oldest request there is nothing to compare with, and the page says so.
+test("without anything to compare with it says so, and nothing moves", async ({ page }) => {
+  await open(page, day);
   const top = (await page.locator(".network-band").boundingBox())!.y;
-  await page.getByLabel("Period").selectOption("30");
-  await expect(page.getByText("No requests in the 30 days before")).toBeVisible();
-  await expect(figure("Requests")).toHaveText("Requests360");
+  await page.unrouteAll();
+  await open(page, { ...day, before: null });
+  await expect(page.getByText("No requests in the 24 hours before")).toBeVisible();
+  await expect(page.locator(".figure-before").first()).toBeEmpty();
   expect(Math.abs((await page.locator(".network-band").boundingBox())!.y - top)).toBeLessThanOrEqual(1);
+});
+
+test("the summary explains why more were switched than were rescued", async ({ page }) => {
+  const sum = (fits: (route: Route) => boolean) => day.routes.reduce((total, route) => total + (fits(route) ? route.requests : 0), 0);
+  const [another, again] = [sum(({ kind }) => kind === "fallback"), sum(({ kind }) => kind === "retry")];
+  const lost = sum(({ asked, ended_at, kind }) => asked !== ended_at && kind === "failed");
+  expect(lost).toBeGreaterThan(0);
+  await page.goto("/");
+  await expect(page.locator(".statement")).toHaveText(
+    `The gateway rescued ${another + again} that would have failed: ${another} by switching to another model, and ${again} by trying again. ${lost} more switched, but Groq failed as well.`,
+  );
+  await expect(page.locator(".network:visible").getByText(new RegExp(`^${another + lost} switched`))).toBeVisible();
+  // The total stands in the key numbers and on the map, and not a third time.
+  await expect(page.locator(".statement")).not.toContainText(String(day.requests));
+
+  await open(page, overviewOf([went("mock", "mock", "direct", 4)]));
+  await expect(page.locator(".statement")).toHaveText("None was rescued by a second try or another model.");
 });
 
 // --- The map -------------------------------------------------------------------------------------
@@ -136,14 +163,22 @@ test("pointing at a line shows it alone, with its requests, cost and time", asyn
   const map = page.locator(".network:visible");
   const story = page.locator(".line-story");
   await expect(map.locator(".faded")).toHaveCount(0);
-  const groq = map.getByRole("button", { name: /^Follow Groq: 23 requests, \$0\.001177$/ });
+  const use = day.lines.find(({ provider }) => provider === "groq")!;
+  const cost = `$${Number(use.cost_usd).toFixed(6)}`;
+  const groq = map.getByRole("button", { name: `Follow Groq: ${use.requests} requests, ${cost}` });
   const box = (await map.boundingBox())!;
   const spot = await groq.evaluate((path: SVGPathElement) => {
     const { x, y } = path.getPointAtLength(path.getTotalLength() * 0.75).matrixTransform(path.getScreenCTM()!);
     return { x, y };
   });
   await page.mouse.move(spot.x, spot.y);
-  await expect(story).toHaveText("Groq: 23 requests for $0.001177. Half were done within 1.43 s, and 95% within 2.82 s.");
+  const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
+  const switched = day.routes.filter(({ asked, ended_at }) => asked === "gemini" && ended_at === "groq");
+  const arrived = switched.reduce((sum, { kind, requests }) => sum + (kind === "cached" ? 0 : requests), 0);
+  const answered = switched.find(({ kind }) => kind === "fallback")!.requests;
+  await expect(story).toHaveText(
+    `Groq: ${use.requests} requests for ${cost}. Half were done within ${seconds(use.p50_ms)}, and 95% within ${seconds(use.p95_ms)}. ${arrived} of them switched to it, and it answered ${answered} of those.`,
+  );
   await expect(page.locator(".line-chosen")).toContainText("Groq");
   expect(await map.locator("g:not(.faded) > .strand").evaluateAll((all) => [...new Set(all.map((one) => (one as SVGElement).dataset.line))])).toEqual(["groq"]);
   await page.mouse.move(box.x + 5, box.y - 30);
@@ -151,7 +186,10 @@ test("pointing at a line shows it alone, with its requests, cost and time", asyn
 
   // The same from the table.
   await page.getByRole("row", { name: /^Cache/ }).hover();
-  await expect(story).toHaveText(/^Cache: 32 requests, which cost nothing and saved \$0\.006387\. Half were done within 9 ms/);
+  const cached = day.lines.find((line) => line.cached)!;
+  await expect(story).toContainText(
+    `Cache: ${cached.requests} requests, which cost nothing and saved $${Number(day.saved_usd).toFixed(6)}. Half were done within ${cached.p50_ms} ms`,
+  );
 });
 
 test("a line can be followed with the keyboard, and stays until it is chosen again", async ({ page, isMobile }) => {
@@ -166,7 +204,7 @@ test("a line can be followed with the keyboard, and stays until it is chosen aga
   await page.keyboard.press("Tab");
   const gemini = map.getByRole("button", { name: /^Follow Gemini/ });
   await expect(gemini).toBeFocused();
-  await expect(page.locator(".line-story")).toContainText("5 more began here and went on to Groq.");
+  await expect(page.locator(".line-story")).toContainText(/\d+ more began here and went on to Groq\./);
   await page.keyboard.press("Enter");
   await expect(gemini).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Tab");
@@ -186,7 +224,9 @@ test("a line can be chosen with a finger", async ({ page, isMobile }) => {
   });
   await page.touchscreen.tap(spot.x, spot.y);
   await expect(gemini).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".line-story")).toContainText("Gemini: 37 requests");
+  await expect(page.locator(".line-story")).toContainText(
+    `Gemini: ${day.lines.find(({ provider }) => provider === "gemini")!.requests} requests`,
+  );
 });
 
 // --- Before there are numbers ----------------------------------------------------------------------

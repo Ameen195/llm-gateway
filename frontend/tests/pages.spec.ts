@@ -38,8 +38,8 @@ test.describe("Overview", () => {
   for (const { days, requests } of periods) {
     test(`the map of ${days} days can be read, and agrees with the requests`, async ({ page }) => {
       await page.goto(`/?days=${days}`);
-      await expect(page.getByText(`${requests} requests`, { exact: true }).first()).toBeVisible();
       const map = page.locator(".network:visible");
+      await expect(map.getByText(`${requests} requests`, { exact: true })).toBeVisible();
       expect(await clashesIn(map)).toEqual([]);
       expect(await crossedLabelsIn(map)).toEqual([]);
 

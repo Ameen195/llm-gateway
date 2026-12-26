@@ -7,7 +7,7 @@ request costs, survives an outage, and finds out when a changed prompt gives wor
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/map-dark.png">
-  <img alt="93 requests drawn as lines: 32 answered from the cache, 36 by Gemini and 21 by Groq. 5 switched to Groq when Gemini failed." src="docs/map-light.png">
+  <img alt="90 requests drawn as lines: 27 answered from the cache, 37 by Gemini and 22 by Groq. 5 switched to Groq when Gemini failed." src="docs/map-light.png">
 </picture>
 
 _From the dashboard, with simulated sample data._

@@ -3,9 +3,13 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { modelName, providerOf } from "@/lib/requests";
 import { type Problem, useAsk } from "@/lib/live";
+import { Stop } from "./route";
 import { type Editors, type Key, type Project, ProjectSection } from "./settings-page";
+import { Track } from "./track";
 
 const MOST_FALLBACKS = 3;
+/** From here on, looking through all of them takes longer than typing a name. */
+const MANY = 5;
 
 interface Question {
   message: string;
@@ -29,6 +33,8 @@ export function SettingsEditor({
   const [question, setQuestion] = useState<Question | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
   const [done, setDone] = useState("");
+  const [search, setSearch] = useState("");
+  const found = projects.filter(({ name }) => name.toLowerCase().includes(search.trim().toLowerCase()));
 
   const change: Change = async (send, action, message) => {
     setDone("");
@@ -90,28 +96,46 @@ export function SettingsEditor({
 
   return (
     <>
-      <div className="page page-top">
-        <h1 className="title">Settings</h1>
-        <p className="statement">
-          Each app is a project with its own keys, budget and way around a failing model. Changes apply from the next
-          request on.
-        </p>
+      <div className="page page-top settings-top">
+        <div>
+          <h1 className="title">Settings</h1>
+          <p className="statement">
+            Each app is a project with its own keys, budget and way around a failing model. Changes apply from the
+            next request on.
+          </p>
+        </div>
+        {/* The one main button of this page. A new project starts with one key. */}
+        <section className="new-project" aria-labelledby="new-project">
+          <h2 id="new-project" className="sr-only">
+            New project
+          </h2>
+          <NewKey project={null} create={create} />
+        </section>
       </div>
       <p className="page saved" role="status">
         {done}
       </p>
-      <div className="page pb-20">
-        {projects.length === 0 && <p>There is no project yet. Create the first one here.</p>}
-        {projects.map((project) => (
-          <ProjectSection key={project.name} project={project} asOf={asOf} edit={editorsFor(project)} />
-        ))}
-        <section className="project" aria-labelledby="new-project">
-          <div className="project-name">
-            <h2 id="new-project">New project</h2>
-            <p className="text-muted">It starts with one key.</p>
+      <div className="page pb-16">
+        {projects.length > MANY && (
+          <p className="find">
+            <label htmlFor="find">Find a project</label>
+            <input id="find" type="search" autoComplete="off" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <span className="text-muted" role="status">
+              {found.length === projects.length ? `${projects.length} projects` : `${found.length} of ${projects.length} projects`}
+            </span>
+          </p>
+        )}
+        {projects.length === 0 && (
+          <div className="state">
+            <Track end="waiting" />
+            <p className="statement">There is no project yet. Create the first one, and give its key to an app.</p>
           </div>
-          <NewKey project={null} create={create} />
-        </section>
+        )}
+        <div className="projects">
+          {found.map((project) => (
+            <ProjectSection key={project.name} project={project} asOf={asOf} edit={editorsFor(project)} />
+          ))}
+        </div>
       </div>
       {question && <Confirm question={question} />}
       {newKey && <ShowKey value={newKey} onClose={() => setNewKey(null)} />}
@@ -198,11 +222,14 @@ function Edit({
   label,
   about,
   save = "Save",
+  main = false,
   onSave,
   onOpen,
   children,
 }: {
   label: string;
+  /** Whether this is the main button of the page. */
+  main?: boolean;
   /** What this is about, for people who hear the button without seeing where it stands. */
   about: string;
   save?: string;
@@ -227,7 +254,7 @@ function Edit({
       <button
         ref={button}
         type="button"
-        className="edit"
+        className={main ? "button" : "edit"}
         onClick={() => {
           onOpen?.();
           setOpen(true);
@@ -281,14 +308,25 @@ function Edit({
 }
 
 /** A button that changes something at once. */
-function Now({ label, about, act }: { label: string; about: string; act: () => Promise<boolean> }) {
+function Now({
+  label,
+  about,
+  dangerous = false,
+  act,
+}: {
+  label: string;
+  about: string;
+  /** It cannot be undone, so it must not look like the changes around it. */
+  dangerous?: boolean;
+  act: () => Promise<boolean>;
+}) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <>
       <button
         type="button"
-        className="edit"
+        className={dangerous ? "revoke" : "edit"}
         // Not `disabled`: that would lose the focus, which has to come back here after a question.
         aria-disabled={busy}
         onClick={async () => {
@@ -299,6 +337,11 @@ function Now({ label, about, act }: { label: string; about: string; act: () => P
           setBusy(false);
         }}
       >
+        {dangerous && (
+          <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <Stop status="error" x={10} y={10} size={7.5} />
+          </svg>
+        )}
         {label}
         <span className="sr-only"> {about}</span>
       </button>
@@ -513,6 +556,7 @@ function EditKey({ value, change }: { value: Key; change: Change }) {
       <Now
         label="Revoke"
         about={value.prefix}
+        dangerous
         act={() =>
           change(
             (confirmed) => ask("POST", `${path}/revoke`, { confirmed }),
@@ -545,6 +589,7 @@ function NewKey({
     <div>
       <Edit
         label={project === null ? "Create a project" : "Create a key"}
+        main={project === null}
         about={project === null ? "" : `for ${project}`}
         save="Create"
         onSave={(values) =>

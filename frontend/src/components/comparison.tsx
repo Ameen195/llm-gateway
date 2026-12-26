@@ -25,41 +25,44 @@ export function ComparisonView({
 
   return (
     <>
-      <div className="page page-top">
-        <h1 className="title max-w-[24ch]">
-          {refused
-            ? `A changed prompt broke ${worse} of ${messages}, so it was blocked`
-            : worse > 0
-              ? `The new run broke ${count(worse)} of ${messages}`
-              : better > 0
-                ? `The new run fixed ${count(better)} of ${messages}, and broke none`
-                : "Both runs did equally well"}
-        </h1>
-        {refused ? (
-          <>
-            <p className="statement">
-              It still passed <strong>{percent(now.score!.passed / now.score!.total)}</strong>, more than the{" "}
-              {percent(LOWEST_SCORE)} that is needed. Only comparing every message with the old prompt shows what
-              went wrong.
-            </p>
-            <p className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
-              <a className="button" href={REFUSED_CHANGE}>
-                See the real pull request
-              </a>
-              <span className="text-muted">
-                {nameOf(now)}, tested {ago(asOf - Date.parse(now.created_at))}
-              </span>
-            </p>
-          </>
-        ) : (
+      <div className="page page-top verdict">
+        <div>
+          <h1 className="title">
+            {refused
+              ? `A changed prompt broke ${worse} of ${messages}, so it was blocked`
+              : worse > 0
+                ? `The new run broke ${count(worse)} of ${messages}`
+                : better > 0
+                  ? `The new run fixed ${count(better)} of ${messages}, and broke none`
+                  : "Both runs did equally well"}
+          </h1>
           <p className="statement">
-            {nameOf(now)}, from {ago(asOf - Date.parse(now.created_at))}, compared with {nameOf(old)}, from{" "}
-            {ago(asOf - Date.parse(old.created_at))}.
+            {refused ? (
+              <>
+                It still passed <strong>{percent(now.score!.passed / now.score!.total)}</strong>, more than the{" "}
+                {percent(LOWEST_SCORE)} that is needed. Only comparing every message shows what went wrong.
+              </>
+            ) : (
+              <>
+                {nameOf(now)}, from {ago(asOf - Date.parse(now.created_at))}, compared with {nameOf(old)}, from{" "}
+                {ago(asOf - Date.parse(old.created_at))}.
+              </>
+            )}
+          </p>
+        </div>
+        {refused && (
+          <p className="verdict-link">
+            <a className="button" href={REFUSED_CHANGE}>
+              See the real pull request
+            </a>
+            <span className="text-muted">
+              {nameOf(now)}, tested {ago(asOf - Date.parse(now.created_at))}
+            </span>
           </p>
         )}
       </div>
 
-      <section className="map-band map-band-always" aria-labelledby="cases-title">
+      <section className="map-band map-band-always cases-band" aria-labelledby="cases-title">
         <div className="page">
           <h2 id="cases-title" className="heading">
             The same {messages}, with both {samePrompt ? "runs" : "prompts"}
@@ -72,10 +75,12 @@ export function ComparisonView({
         </div>
       </section>
 
-      <Changed title="What broke" cases={broken} />
-      <Changed title="What was fixed" cases={fixed} />
-
-      <div className="page two-columns">
+      <div className="page what-and-why">
+        <div>
+          <Changed title="What broke" cases={broken} />
+          <Changed title="What was fixed" cases={fixed} />
+          {worse + better === 0 && <p className="text-muted">No message got a better or a worse result.</p>}
+        </div>
         <section aria-labelledby="change-title">
           <h2 id="change-title" className="heading">
             {refused ? "The change that did it" : "What changed in the prompt"}
@@ -86,12 +91,20 @@ export function ComparisonView({
             <Diff comparison={comparison} />
           )}
         </section>
+      </div>
+
+      <div className="page two-columns">
         <section aria-labelledby="numbers-title">
           <h2 id="numbers-title" className="heading">
             Side by side
           </h2>
           <SideBySide old={old} now={now} />
-          <p className="mt-4 text-muted">
+        </section>
+        <section aria-labelledby="chance-title">
+          <h2 id="chance-title" className="heading">
+            Could it be chance?
+          </h2>
+          <p className="mt-2 max-w-[68ch]">
             {count(worse)} got worse and {count(better)} got better.{" "}
             {worse + better === 0
               ? ""
@@ -100,25 +113,21 @@ export function ComparisonView({
                 : `That is unlikely to be chance (p = ${comparison.chance.toFixed(4)}).`}
           </p>
           {refused && (
-            <p className="mt-3 text-muted">
+            <p className="mt-2 max-w-[68ch] text-muted">
               The model is a stand-in that follows the rules in its prompt and knows nothing else. This shows that
               the test works, not how well a real model sorts messages.
             </p>
           )}
+          {others.length > 0 && (
+            <details className="as-table">
+              <summary>
+                Show the other {count(others.length)} {others.length === 1 ? "message" : "messages"}: nothing changed
+              </summary>
+              <Others cases={others} />
+            </details>
+          )}
         </section>
       </div>
-
-      {others.length > 0 && (
-        <section className="page pt-14" aria-labelledby="others-title">
-          <h2 id="others-title" className="heading">
-            The other {count(others.length)} test {others.length === 1 ? "message" : "messages"}
-          </h2>
-          <details className="as-table">
-            <summary>Show them: nothing changed</summary>
-            <Others cases={others} />
-          </details>
-        </section>
-      )}
     </>
   );
 }
@@ -158,7 +167,7 @@ function Changed({ title, cases }: { title: string; cases: readonly ComparedCase
   if (cases.length === 0) return null;
   const id = title.toLowerCase().replaceAll(" ", "-");
   return (
-    <section className="page pt-12" aria-labelledby={id}>
+    <section aria-labelledby={id}>
       <h2 id={id} className="heading">
         {title}
       </h2>
@@ -190,14 +199,14 @@ function TwoLines({ comparison: { old, new: now, cases: all } }: { comparison: C
   const x = (index: number) => ((index + 0.5) / cases.length) * 100;
   const worse = cases.filter((one) => changeOf(one) === "worse").length;
   const rows = [
-    { run: old, y: 46, label: 22, side: "old" as const, name: "Old prompt" },
+    { run: old, y: 40, label: 17, side: "old" as const, name: "Old prompt" },
     // Its name stands below the line, away from what connects the two.
-    { run: now, y: 108, label: 142, side: "new" as const, name: "New prompt" },
+    { run: now, y: 88, label: 120, side: "new" as const, name: "New prompt" },
   ];
   return (
     <svg className="two-lines" role="img" aria-label={`Old prompt: ${total(old)}. New prompt: ${total(now)}.`}>
       {cases.slice(0, worse).map((one, index) => (
-        <line key={one.name} className="two-lines-link" x1={`${x(index)}%`} x2={`${x(index)}%`} y1="54" y2="99" />
+        <line key={one.name} className="two-lines-link" x1={`${x(index)}%`} x2={`${x(index)}%`} y1="48" y2="79" />
       ))}
       {rows.map(({ run, y, label, side, name }) => (
         <g key={side}>

@@ -92,8 +92,13 @@ function storyOf(key: LineKey, overview: Overview, lines: OneLine[]): string {
   if (key === REFUSED) return `Refused: ${many(requests)}, before any provider was asked. That cost nothing.`;
   if (key === CACHE) return `Cache: ${many(requests)}, which cost nothing and saved ${exactMoney(overview.saved_usd)}. ${time}`;
   const lane = networkOf(overview).lanes.find(({ provider }) => provider === key);
+  const came = overview.routes.filter((route) => route.ended_at === key && route.asked !== key && route.kind !== "cached");
+  const saved = came.reduce((sum, route) => sum + (route.kind === "fallback" ? route.requests : 0), 0);
+  const switched = lane?.arrived ?? 0;
+  const arrived =
+    switched > 0 ? ` ${count(switched)} of them switched to it, and it answered ${saved === switched ? "all" : count(saved)} of those.` : "";
   const gone = lane?.left.map(({ to, requests }) => ` ${count(requests)} more began here and went on to ${to}.`).join("") ?? "";
-  return `${one.name}: ${many(requests)} for ${exactMoney(cost_usd)}. ${time}${gone}`;
+  return `${one.name}: ${many(requests)} for ${exactMoney(cost_usd)}. ${time}${arrived}${gone}`;
 }
 
 function Drawing({ layout, days, choice, lines }: { layout: MapLayout; days: number; choice: Choice; lines: OneLine[] }) {

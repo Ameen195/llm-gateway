@@ -3,13 +3,14 @@ import { lineOf, modelName, providerOf, type RequestSummary, shortProblem } from
 import { Stop } from "./route";
 
 const START = 24;
-const END = 1096;
+/** As wide as the panel that it stands in, so that its text has the size of the other text. */
+const ROOM = 580;
 const TOP = 84;
-const LANE = 112;
+const LANE = 92;
 const SHORTEST_TRY = 118;
 const SHORTEST_WAIT = 104;
 // A change of line runs down at 45 degrees, so it needs as much width as height.
-const SHORTEST_CHANGE = LANE + 130;
+const SHORTEST_CHANGE = LANE + 112;
 
 interface Leg {
   from: number;
@@ -32,10 +33,11 @@ export function RouteMap({ request }: { request: RequestSummary }) {
   const bottom = TOP + (models.length - 1) * LANE;
   const height = bottom + 112;
   const end = legs.at(-1)!.to;
+  const width = Math.max(ROOM, end + 24);
   const middle = (START + end) / 2;
 
   return (
-    <svg className="route-map" viewBox={`0 0 1120 ${height}`} role="img" aria-label="The route of this request, described in the list below">
+    <svg className="route-map" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="The route of this request, described in the list below">
       {attempts.map((attempt, index) => {
         const leg = legs[index]!;
         const before = legs[index - 1];
@@ -63,15 +65,17 @@ export function RouteMap({ request }: { request: RequestSummary }) {
         const index = attempts.findIndex((attempt) => attempt.model === model);
         const leg = legs[index]!;
         const name = providerOf(model);
-        const left = index === 0 ? START - 10 : leg.asked + LANE;
-        const width = name.length * 9.6 + 22;
+        const sign = name.length * 9.6 + 22;
+        const all = sign + 10 + modelName(model).length * 8.6;
+        // Under its own line, or as near to it as the whole name fits.
+        const left = Math.min(index === 0 ? START - 10 : leg.asked + LANE, Math.max(START - 10, width - all - 6));
         return (
           <g key={model}>
-            <rect className={`sign sign-${lineOf(model)}`} x={left} y={leg.y + 44} width={width} height={27} rx={3} />
-            <text className="sign-text" x={left + width / 2} y={leg.y + 63} textAnchor="middle">
+            <rect className={`sign sign-${lineOf(model)}`} x={left} y={leg.y + 44} width={sign} height={27} rx={3} />
+            <text className="sign-text" x={left + sign / 2} y={leg.y + 63} textAnchor="middle">
               {name}
             </text>
-            <text className="map-note" x={left + width + 10} y={leg.y + 63}>
+            <text className="map-note" x={left + sign + 10} y={leg.y + 63}>
               {modelName(model)}
             </text>
           </g>
@@ -136,7 +140,7 @@ function layOut(request: RequestSummary, models: string[]): Leg[] {
   }));
   const least = parts.reduce((sum, part) => sum + part.wait + part.took, 0);
   const total = attempts.reduce((sum, attempt) => sum + attempt.waited_ms + attempt.latency_ms, 0) || 1;
-  const width = Math.min(END - START, 420 + 260 * attempts.length);
+  const width = ROOM - START - 24;
   const scale = Math.max(0, width - least) / total;
 
   let position = START;
@@ -154,9 +158,9 @@ function ShortMap({ request }: { request: RequestSummary }) {
   const cached = request.status === "ok";
   const joined = request.cache_status === "joined";
   const model = request.model ?? request.requested_model;
-  const stop = START + 190;
+  const stop = START + 170;
   return (
-    <svg className="route-map" viewBox="0 0 1120 150" role="img" aria-label="The route of this request, described in the list below">
+    <svg className="route-map" viewBox="0 0 580 150" role="img" aria-label="The route of this request, described in the list below">
       <path className={`line ${cached ? "line-cache" : "line-none"}`} d={`M${START} ${TOP}H${stop}`} />
       <circle className="stop-app" cx={START} cy={TOP} r={10} />
       <Stop status={cached ? "ok" : "error"} x={stop} y={TOP} size={cached ? 14 : 11} />
@@ -174,12 +178,12 @@ function ShortMap({ request }: { request: RequestSummary }) {
       </text>
       {cached && (
         <>
-          <path className="line line-ghost" d={`M${stop + 26} ${TOP}H820`} />
-          <circle className="stop-ghost" cx={832} cy={TOP} r={11} />
-          <text className="map-label map-quiet" x={860} y={TOP - 1}>
+          <path className="line line-ghost" d={`M${stop + 26} ${TOP}H296`} />
+          <circle className="stop-ghost" cx={308} cy={TOP} r={11} />
+          <text className="map-label map-quiet" x={330} y={TOP - 1}>
             {providerOf(model)} was not {joined ? "asked again" : "asked"}
           </text>
-          <text className="map-note" x={860} y={TOP + 22}>
+          <text className="map-note" x={330} y={TOP + 22}>
             {request.saved_usd === null ? "Cost saved: unknown" : `${money(request.saved_usd)} saved`}
           </text>
         </>

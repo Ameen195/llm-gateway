@@ -3,6 +3,7 @@ import { addressWith, follow, go, useReady } from "@/lib/browser";
 import { ago, count, duration, exactMoney } from "@/lib/format";
 import { isProvider, type Kind, kindOf, modelName, providerOf, type RequestSummary, storyOf } from "@/lib/requests";
 import { KIND_NAMES, SmallRoute, Stop } from "./route";
+import { Track } from "./track";
 
 const PERIODS = [
   { days: "1", name: "Last 24 hours" },
@@ -62,16 +63,19 @@ export function RequestList({
     ({ name, requests }) => requests > 0 || name === kind,
   );
   const older = total - rows.length;
+  // Next to an open request, that one is what the page is about.
+  const open = query.get("request");
+  const Title = open === null ? "h1" : "p";
 
   const change = (changes: Record<string, string | null>) =>
     go(addressWith(query, changes), { replace: true });
 
   return (
-    <section className="page page-top" aria-labelledby="requests-title">
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-        <h1 id="requests-title" className="title">
+    <section className="request-list" aria-labelledby="requests-title">
+      <div className="title-row">
+        <Title id="requests-title" className="title">
           Requests
-        </h1>
+        </Title>
         <div className="flex flex-wrap gap-3">
           <label className="field">
             <span className="sr-only">Period</span>
@@ -139,12 +143,15 @@ export function RequestList({
       <Legend />
 
       {rows.length === 0 ? (
-        <p className="empty">
-          No requests match.{" "}
-          <a href="?days=30" onClick={follow}>
-            Show all of the last 30 days
-          </a>
-        </p>
+        <div className="empty">
+          <Track end="waiting" />
+          <p className="statement">No requests match.</p>
+          <p className="state-actions">
+            <a href="?days=30" onClick={follow}>
+              Show all of the last 30 days
+            </a>
+          </p>
+        </div>
       ) : (
         <table className="requests" role="table">
           <caption className="sr-only">
@@ -158,7 +165,10 @@ export function RequestList({
               <th role="columnheader" scope="col">
                 What happened
               </th>
-              <th role="columnheader" scope="col">
+              <th role="columnheader" scope="col" className="cell-project">
+                Project
+              </th>
+              <th role="columnheader" scope="col" className="cell-model">
                 Asked for
               </th>
               <th role="columnheader" scope="col">
@@ -191,8 +201,10 @@ export function RequestList({
 
 function Row({ request, asOf, query }: { request: RequestSummary; asOf: number; query: URLSearchParams }) {
   const known = request.model !== null;
+  const open = query.get("request");
+  const isOpen = open === request.id;
   return (
-    <tr role="row" className={`request request-${kindOf(request)}`}>
+    <tr role="row" className={`request request-${kindOf(request)} ${isOpen ? "request-open" : ""}`}>
       <td role="cell" className="cell-route">
         <SmallRoute request={request} />
       </td>
@@ -200,11 +212,15 @@ function Row({ request, asOf, query }: { request: RequestSummary; asOf: number; 
         <a
           id={`request-${request.id}`}
           href={addressWith(query, { request: request.id })}
-          onClick={follow}
+          aria-current={isOpen ? "true" : undefined}
+          // From one open request to the next is one step back to the list, not two.
+          onClick={(event) => follow(event, { replace: open !== null })}
         >
           {storyOf(request)}
         </a>
-        <span className="cell-project">{request.project}</span>
+      </td>
+      <td role="cell" className="cell-project">
+        {request.project}
       </td>
       <td role="cell" className="cell-model">
         {known ? modelName(request.requested_model) : request.requested_model}
